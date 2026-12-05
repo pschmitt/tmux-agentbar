@@ -181,6 +181,9 @@ pub fn sync(scope: Scope) -> Result<()> {
         }
     }
 
+    let exe = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let mut b = Batch::default();
     let mut wake = Vec::new();
     for (id, ps) in &windows {
@@ -197,7 +200,18 @@ pub fn sync(scope: Scope) -> Result<()> {
             sidebar: sidebars.first().copied(),
             real: ps.iter().filter(|p| !p.sidebar).count(),
         };
-        match plan(&cfg, &info) {
+        let mut plan = plan(&cfg, &info);
+        // A sidebar still running an older binary (an upgrade): start it anew
+        if let (Plan::Keep | Plan::Resize { .. }, Some(sb)) = (&plan, info.sidebar)
+            && !sb.start_command.is_empty()
+            && !sb.start_command.contains(&exe)
+            && !info.zoomed
+        {
+            let strip = cfg.strip_for(info.width);
+            let size = if strip { 1 } else { cfg.column_width(cfg.mode) };
+            plan = Plan::Recreate { strip, size };
+        }
+        match plan {
             Plan::Keep => {}
             Plan::Remove => b.push(["kill-pane", "-t", &info.sidebar.unwrap().pane_id]),
             Plan::Create { strip, size } => create(&mut b, &cfg, id, strip, size),

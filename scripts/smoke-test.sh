@@ -145,6 +145,15 @@ check_w2_gone() {
 }
 eventually check_w2_gone || fail "window with only a sidebar left stays open"
 
+# After an upgrade, a sync moves the sidebars to the new binary
+cp "$BIN" "$TMP/bin/tmux-agentbar-new"
+"$TMP/bin/tmux-agentbar-new" sync
+all_on_new_binary() {
+  ! tmux list-panes -a -F '#{@agb_sidebar} #{pane_start_command}' | awk '$1 == 1' | grep -qv "tmux-agentbar-new"
+}
+eventually all_on_new_binary || fail "sidebars still run the old binary"
+eventually sidebar_count_is 1 || fail "upgrade changed the sidebar count: $(sidebars)"
+
 if [[ "$FAILED" -ne 0 ]]
 then
   exit 1

@@ -225,6 +225,7 @@ pub struct Pane {
     pub since: Option<u64>,
     pub prompt: String,
     pub sidebar: bool,
+    pub start_command: String,
 }
 
 const FIELDS: &[&str] = &[
@@ -298,6 +299,7 @@ pub fn parse_line(line: &str) -> Option<Pane> {
         since: f[24].parse().ok(),
         prompt: f[25].into(),
         sidebar: flag(26) || (start.contains("agentbar") && start.contains("render")),
+        start_command: start.into(),
     })
 }
 
