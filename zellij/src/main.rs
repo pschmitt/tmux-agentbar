@@ -1,11 +1,10 @@
 //! zellij-agentbar: one shared plugin instance draws every bar of the
-//! session. The layout places it in five roles per tab: a `full` and a
+//! session. The layout places it in four roles per tab: a `full` and a
 //! `compact` column beside the panes, a `strip` above them for narrow
-//! terminals, and the status line, at the bottom (`status`) while the bar
-//! is hidden and at the top (`status-top`) while it shows. The slots a mode
-//! does not show collapse (give their space back); `prefix e` shows or
-//! hides it and `prefix E` switches between compact and full, like
-//! tmux-agentbar.
+//! terminals, and the `status` line. The column and strip slots collapse
+//! (give their space back) while the mode does not show them; `prefix e`
+//! shows or hides the bar and `prefix E` switches between compact and full,
+//! like tmux-agentbar.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,10 +26,7 @@ enum Role {
     Strip,
     Full,
     Compact,
-    /// The status line at the bottom, while the bar is hidden.
     Status,
-    /// The same at the top, while the bar shows.
-    StatusTop,
 }
 
 impl Role {
@@ -40,7 +36,6 @@ impl Role {
             Some("full") => Some(Self::Full),
             Some("compact") => Some(Self::Compact),
             Some("status") => Some(Self::Status),
-            Some("status-top") => Some(Self::StatusTop),
             _ => None,
         }
     }
@@ -51,6 +46,10 @@ struct SlotState {
     role: Option<Role>,
     /// What zellij was last told; None before the first time.
     collapsed: Option<bool>,
+    /// Shown again: zellij redraws only the cells that changed since its
+    /// last frame, which the screen no longer shows. One frame that differs
+    /// everywhere, then the real one, repaint it all.
+    repaint: bool,
     scroll: usize,
     hover: Option<usize>,
     hits: Vec<Hit>,
@@ -80,6 +79,8 @@ struct State {
     tz_offset_s: i64,
     frame: u64,
     timer_armed: bool,
+    /// Short timers for repaints, which fire before the regular tick.
+    repaint_timers: u32,
     last_load_ms: u64,
     last_tz_ms: u64,
 }
@@ -204,14 +205,13 @@ impl State {
         let mode = self.mode;
         for (id, slot) in self.slots.iter_mut() {
             let visible = match slot.role {
-                None => true,
-                Some(Role::Status) => mode == Mode::Hidden,
-                Some(Role::StatusTop) => mode != Mode::Hidden,
+                Some(Role::Status) | None => true,
                 Some(Role::Strip) => mode != Mode::Hidden && narrow,
                 Some(Role::Full) => mode == Mode::Full && !narrow,
                 Some(Role::Compact) => mode == Mode::Compact && !narrow,
             };
             if slot.collapsed != Some(!visible) {
+                slot.repaint = visible && slot.collapsed.is_some();
                 slot.collapsed = Some(!visible);
                 let _ = set_collapsed_slot(*id, !visible);
             }
@@ -378,7 +378,8 @@ impl ZellijSharedPlugin for State {
                 ..SlotState::default()
             },
         );
-        self.apply_visibility();
+        // Collapsing while zellij still builds the tab breaks its layout:
+        // the pane update that follows applies it
     }
 
     fn slot_removed(&mut self, slot_id: SlotId) {
@@ -420,6 +421,7 @@ impl ZellijSharedPlugin for State {
                 let live: std::collections::HashSet<u32> =
                     self.panes.values().flatten().map(|p| p.id).collect();
                 self.commands.retain(|id, _| live.contains(id));
+                self.apply_visibility();
                 self.busy = self.panes.values().flatten().flat_map(|p| &p.statuses).any(|r| {
                     matches!(
                         r.state,
@@ -450,6 +452,10 @@ impl ZellijSharedPlugin for State {
                 Some(slot) => self.mouse(mouse, slot),
                 None => RenderResponse::Nothing,
             },
+            Event::Timer(_) if self.repaint_timers > 0 => {
+                self.repaint_timers -= 1;
+                RenderResponse::All
+            }
             Event::Timer(_) => {
                 self.timer_armed = false;
                 self.frame = self.frame.wrapping_add(1);
@@ -520,7 +526,7 @@ impl ZellijSharedPlugin for State {
             Some(Role::Full) => ui::full(&mut c, &tabs, &self.session, &view, t),
             Some(Role::Compact) => ui::compact(&mut c, &tabs, &view, t),
             Some(Role::Strip) => ui::strip(&mut c, &tabs, self.mode == Mode::Compact, &view, t),
-            Some(Role::Status | Role::StatusTop) | None => {
+            Some(Role::Status) | None => {
                 let clock = clock(now, self.tz_offset_s);
                 let info = StatusInfo {
                     session: &self.session,
@@ -534,9 +540,18 @@ impl ZellijSharedPlugin for State {
                 ui::status(&mut c, &tabs, &info, &view, t)
             }
         };
-        print!("{}", c.to_ansi());
+        let mut repaint = false;
         if let Some(slot) = self.slots.get_mut(&slot_id) {
             slot.hits = hits;
+            repaint = std::mem::take(&mut slot.repaint);
         }
+        if repaint {
+            c.dim_all();
+            if self.repaint_timers == 0 {
+                self.repaint_timers += 1;
+                set_timeout(0.05);
+            }
+        }
+        print!("{}", c.to_ansi());
     }
 }

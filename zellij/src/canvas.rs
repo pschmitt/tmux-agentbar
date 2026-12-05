@@ -138,6 +138,13 @@ impl Canvas {
         }
     }
 
+    /// Dims every cell: a frame that differs from the last one everywhere.
+    pub fn dim_all(&mut self) {
+        for cell in &mut self.cells {
+            cell.style.dim = !cell.style.dim;
+        }
+    }
+
     pub fn to_ansi(&self) -> String {
         let mut out = String::new();
         for y in 0..self.height {
