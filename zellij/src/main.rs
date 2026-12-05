@@ -1,10 +1,12 @@
 //! zellij-agentbar: one shared plugin instance draws every bar of the
-//! session. The layout places it in four roles per tab: a `full` and a
+//! session. The layout places it in five roles per tab: a `full` and a
 //! `compact` column beside the panes, a `strip` above them for narrow
-//! terminals, and the `status` line. The column and strip slots collapse
-//! (give their space back) while the mode does not show them; `prefix e`
-//! shows or hides the bar and `prefix E` switches between compact and full,
-//! like tmux-agentbar.
+//! terminals, and the status line, at the bottom (`status`) while the bar
+//! is hidden and at the top (`status-top`) while it shows. The slots a mode
+//! does not show collapse (give their space back); `prefix e` shows or
+//! hides the bar and `prefix E` switches between compact and full, like
+//! tmux-agentbar. The `reload` message reloads the plugin from its file, so
+//! a new build applies to running sessions.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,9 +15,7 @@ use zellij_tile::prelude::*;
 use zellij_utils::attention::ProgramState;
 
 use zellij_agentbar::canvas::Canvas;
-use zellij_agentbar::model::{
-    self, command_name, Config, Cwd, Inputs, Mode, PaneData, StatusRecord, Tab, TabData,
-};
+use zellij_agentbar::model::{self, command_name, Config, Cwd, Inputs, Mode, PaneData, StatusRecord, Tab, TabData};
 use zellij_agentbar::ui::{self, Badge, Hit, StatusInfo, Theme, View};
 
 /// The pipe (keybind `MessagePlugin`, `zellij pipe`) the bar listens on.
@@ -26,7 +26,10 @@ enum Role {
     Strip,
     Full,
     Compact,
+    /// The status line at the bottom, while the bar is hidden.
     Status,
+    /// The same at the top, while the bar shows.
+    StatusTop,
 }
 
 impl Role {
@@ -36,6 +39,7 @@ impl Role {
             Some("full") => Some(Self::Full),
             Some("compact") => Some(Self::Compact),
             Some("status") => Some(Self::Status),
+            Some("status-top") => Some(Self::StatusTop),
             _ => None,
         }
     }
@@ -66,6 +70,8 @@ struct State {
     tabs: Vec<TabData>,
     /// Terminal panes by tab position.
     panes: HashMap<usize, Vec<PaneData>>,
+    /// The tab position of each slot, from the pane manifest.
+    slot_tabs: HashMap<SlotId, usize>,
     /// An agent works or waits: the bar animates.
     busy: bool,
     /// Terminal pane id to its foreground command.
@@ -132,6 +138,7 @@ impl State {
             PermissionType::ReadApplicationState,
             PermissionType::ChangeApplicationState,
             PermissionType::RunCommands,
+            PermissionType::ReadCliPipes,
         ]);
         subscribe(&[
             EventType::TabUpdate,
@@ -175,10 +182,7 @@ impl State {
     }
 
     fn tabs_for(&self, client: ClientId) -> &[TabData] {
-        self.client_tabs
-            .get(&client)
-            .map(Vec::as_slice)
-            .unwrap_or(&self.tabs)
+        self.client_tabs.get(&client).map(Vec::as_slice).unwrap_or(&self.tabs)
     }
 
     fn model(&self, client: ClientId) -> Vec<Tab> {
@@ -203,9 +207,20 @@ impl State {
     fn apply_visibility(&mut self) {
         let narrow = self.narrow();
         let mode = self.mode;
+        // Tabs built from an older layout have no top status line: their
+        // bottom one stays
+        let with_top: std::collections::HashSet<usize> = self
+            .slots
+            .iter()
+            .filter(|(_, s)| s.role == Some(Role::StatusTop))
+            .filter_map(|(id, _)| self.slot_tabs.get(id).copied())
+            .collect();
+        let slot_tabs = &self.slot_tabs;
         for (id, slot) in self.slots.iter_mut() {
             let visible = match slot.role {
-                Some(Role::Status) | None => true,
+                None => true,
+                Some(Role::Status) => mode == Mode::Hidden || !slot_tabs.get(id).is_some_and(|t| with_top.contains(t)),
+                Some(Role::StatusTop) => mode != Mode::Hidden,
                 Some(Role::Strip) => mode != Mode::Hidden && narrow,
                 Some(Role::Full) => mode == Mode::Full && !narrow,
                 Some(Role::Compact) => mode == Mode::Compact && !narrow,
@@ -351,9 +366,10 @@ fn pane_data(p: &PaneInfo) -> PaneData {
                 msg: r.msg.clone(),
             })
             .collect(),
-        command: p.terminal_command.as_deref().and_then(|c| {
-            command_name(&c.split_whitespace().take(1).map(String::from).collect::<Vec<_>>())
-        }),
+        command: p
+            .terminal_command
+            .as_deref()
+            .and_then(|c| command_name(&c.split_whitespace().take(1).map(String::from).collect::<Vec<_>>())),
         cwd: p.command_state.cwd.as_ref().map(|c| Cwd {
             path: c.path.clone(),
             host: c.host.clone(),
@@ -384,6 +400,7 @@ impl ZellijSharedPlugin for State {
 
     fn slot_removed(&mut self, slot_id: SlotId) {
         self.slots.remove(&slot_id);
+        self.slot_tabs.remove(&slot_id);
     }
 
     fn client_disconnected(&mut self, client_id: ClientId) {
@@ -406,6 +423,16 @@ impl ZellijSharedPlugin for State {
                 RenderResponse::All
             }
             Event::PaneUpdate(manifest) => {
+                self.slot_tabs = manifest
+                    .panes
+                    .iter()
+                    .flat_map(|(tab, panes)| {
+                        panes
+                            .iter()
+                            .filter(|p| p.is_plugin && self.slots.contains_key(&p.id))
+                            .map(move |p| (p.id, *tab))
+                    })
+                    .collect();
                 self.panes = manifest
                     .panes
                     .iter()
@@ -418,8 +445,7 @@ impl ZellijSharedPlugin for State {
                         (*tab, panes)
                     })
                     .collect();
-                let live: std::collections::HashSet<u32> =
-                    self.panes.values().flatten().map(|p| p.id).collect();
+                let live: std::collections::HashSet<u32> = self.panes.values().flatten().map(|p| p.id).collect();
                 self.commands.retain(|id, _| live.contains(id));
                 self.apply_visibility();
                 self.busy = self.panes.values().flatten().flat_map(|p| &p.statuses).any(|r| {
@@ -439,15 +465,13 @@ impl ZellijSharedPlugin for State {
                 }
                 RenderResponse::All
             }
-            Event::CommandChanged(PaneId::Terminal(id), argv, _, _) => {
-                match command_name(&argv) {
-                    Some(name) if self.commands.get(&id) != Some(&name) => {
-                        self.commands.insert(id, name);
-                        RenderResponse::All
-                    }
-                    _ => RenderResponse::Nothing,
+            Event::CommandChanged(PaneId::Terminal(id), argv, _, _) => match command_name(&argv) {
+                Some(name) if self.commands.get(&id) != Some(&name) => {
+                    self.commands.insert(id, name);
+                    RenderResponse::All
                 }
-            }
+                _ => RenderResponse::Nothing,
+            },
             Event::Mouse(mouse) => match context.slot_id {
                 Some(slot) => self.mouse(mouse, slot),
                 None => RenderResponse::Nothing,
@@ -494,7 +518,18 @@ impl ZellijSharedPlugin for State {
         if msg.name != PIPE {
             return RenderResponse::Nothing;
         }
+        // `zellij pipe` waits until a plugin lets the message through
+        if let PipeSource::Cli(id) = &msg.source {
+            unblock_cli_pipe_input(id);
+        }
         let payload = msg.payload.unwrap_or_default();
+        if payload.trim() == "reload" {
+            // Any slot reloads the shared instance, from the file again
+            if let Some(id) = self.slots.keys().next() {
+                reload_plugin_with_id(*id);
+            }
+            return RenderResponse::Nothing;
+        }
         if self.command(&payload) {
             self.timer_armed = false;
             self.arm_timer();
@@ -526,7 +561,7 @@ impl ZellijSharedPlugin for State {
             Some(Role::Full) => ui::full(&mut c, &tabs, &self.session, &view, t),
             Some(Role::Compact) => ui::compact(&mut c, &tabs, &view, t),
             Some(Role::Strip) => ui::strip(&mut c, &tabs, self.mode == Mode::Compact, &view, t),
-            Some(Role::Status) | None => {
+            Some(Role::Status | Role::StatusTop) | None => {
                 let clock = clock(now, self.tz_offset_s);
                 let info = StatusInfo {
                     session: &self.session,

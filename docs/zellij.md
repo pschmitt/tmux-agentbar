@@ -1,12 +1,15 @@
 # zellij
 
 `zellij-agentbar` is the agentbar as a zellij (0.46) plugin. One shared
-plugin instance draws every bar of a session, in four roles:
+plugin instance draws every bar of a session, in five roles:
 
-- `status`: the tmux-like status line. It shows the session (unless it is
+- `status`: the tmux-like status line, at the bottom while the bar is
+  hidden. It shows the session (unless it is
   `main`), the host, the tabs with their icons (the current tab's icon in
   its color, agents as their state), the input mode, the load and a clock.
   It leaves out the tabs while the sidebar shows them.
+- `status-top`: the same line at the top, while the bar shows. Without a
+  `status-top` slot in the tab, `status` stays.
 - `compact` and `full`: the sidebar column beside the panes.
 - `strip`: one row above the panes, used instead of the column when the
   terminal is narrower than `strip_below` columns.
@@ -33,6 +36,7 @@ column goes on whichever side its slots are:
 ```kdl
 layout {
     default_tab_template {
+        pane size=1 borderless=true { plugin location="file:/path/zellij-agentbar.wasm" { role "status-top"; } }
         pane size=1 borderless=true { plugin location="file:/path/zellij-agentbar.wasm" { role "strip"; } }
         pane split_direction="vertical" {
             children
@@ -48,13 +52,26 @@ layout {
 }
 ```
 
-The plugin asks for `ReadApplicationState`, `ChangeApplicationState` and
-`RunCommands` (the load average and the UTC offset).
+The plugin asks for `ReadApplicationState`, `ChangeApplicationState`,
+`RunCommands` (the load average and the UTC offset) and `ReadCliPipes`
+(`zellij pipe` messages).
+
+## Updates
+
+zellij loads a plugin once per session, from its path. Give the layout a
+path that stays the same across updates (a link to the current build),
+then reload the running sessions after an update:
+
+```sh
+zellij -s SESSION pipe --name agentbar -- reload
+```
+
+The bar starts again with `default_mode`.
 
 ## Keys
 
 The bar listens on the `agentbar` pipe. Payloads: `toggle`, `cycle`
-(compact and full), `hidden`, `compact`, `full`.
+(compact and full), `hidden`, `compact`, `full` and `reload`.
 
 ```kdl
 bind "e" { MessagePlugin { name "agentbar"; payload "toggle"; }; SwitchToMode "Normal"; }
@@ -71,7 +88,7 @@ Every slot takes the same options; the first slot's apply.
 
 | Option | Default | |
 | --- | --- | --- |
-| `role` | | `status`, `full`, `compact` or `strip` |
+| `role` | | `status`, `status-top`, `full`, `compact` or `strip` |
 | `icons` | | `COMMAND[:AGENT] ICON [#RRGGBB]` rules, separated by `;` |
 | `default_icon` | U+F489 | The icon of commands without a rule |
 | `host` | | The host name in the status line |
