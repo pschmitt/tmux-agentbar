@@ -138,15 +138,6 @@ impl Canvas {
         }
     }
 
-    pub fn underline(&mut self, x: usize, y: usize, width: usize) {
-        if y >= self.height {
-            return;
-        }
-        for cx in x..(x + width).min(self.width) {
-            self.cells[y * self.width + cx].style.underline = true;
-        }
-    }
-
     pub fn to_ansi(&self) -> String {
         let mut out = String::new();
         for y in 0..self.height {

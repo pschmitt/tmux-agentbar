@@ -389,9 +389,6 @@ pub fn strip(c: &mut Canvas, tabs: &[Tab], terse: bool, view: &View, t: &Theme) 
         };
         let cx = c.put(x + 1, 0, right, &glyph, gs);
         c.put(cx, 0, right, &name, base);
-        if w.active {
-            c.underline(x, 0, wd);
-        }
         hits.push(Hit {
             y: 0,
             x0: x,
