@@ -28,8 +28,8 @@ a phone in portrait.
   or a one-row strip of chips on narrow windows, picked from the window
   size; names shrink before chips disappear.
 - **Show, hide, compact.** `prefix e` toggles the sidebar, `prefix E`
-  switches between compact and full; dragging the border resizes it and
-  narrow enough becomes compact.
+  switches between compact and full; the sidebar keeps its width when panes
+  next to it close or the window changes size.
 - **Mouse.** Click a window to switch, drag one onto another to swap them,
   scroll long lists, right-click for a menu (rename, new, kill, compact,
   hide).

@@ -18,8 +18,9 @@ by `tmux-agentbar sync` applies a change to a running server.
 | `@agb-key-compact` | `E` | Prefix key that switches between compact and full |
 | `@agb-icons` | | A file of icon rules, see below |
 
-Dragging the column's border changes `@agb-width` (or `@agb-width-compact`
-when it gets narrow) for every window.
+The sidebar keeps its configured width: when tmux hands it space (a closed
+neighbour, a window that shrank and grew again, a drag on its border), it
+shrinks back. Change the width with the options and `tmux-agentbar sync`.
 
 ## Layouts
 

@@ -20,7 +20,7 @@ use signal_hook::iterator::Signals;
 use crate::model::{self, IconRule, Snapshot};
 use crate::state::State;
 use crate::tmux::{self, Batch, Config, Mode};
-use crate::ui::{self, Hit, Shape, Theme, View};
+use crate::ui::{self, Hit, Theme, View};
 
 enum Msg {
     Term(Event),
@@ -46,40 +46,21 @@ struct App {
     press: Option<String>,
     /// The sidebar got focus from a click: hand it back afterwards.
     focused_by_mouse: bool,
-    last_width: u16,
 }
 
 impl App {
     fn refresh(&mut self) -> Result<()> {
         let panes = tmux::list_panes(&["-s", "-t", &self.pane])?;
-        let prev_window_width = self.snap.window_width;
         self.snap = model::build(&panes, &self.pane, &self.rules);
-        // A width change of our own pane in an unchanged window is a drag
-        // on the border: remember the width (narrow means compact).
-        if prev_window_width == self.snap.window_width && self.last_width != 0 && self.area.width != self.last_width {
-            self.remember_width();
-        }
-        self.last_width = self.area.width;
         Ok(())
     }
 
-    fn remember_width(&mut self) {
-        let shape = ui::shape_for(self.area);
-        if shape == Shape::Strip {
-            return;
+    /// tmux hands the space of a closed neighbour (or of a window that
+    /// shrank and grew again) to the sidebar: put it back in shape.
+    fn reshape(&self) {
+        if !self.snap.own_window.is_empty() {
+            let _ = crate::sync::sync(crate::sync::Scope::Window(&self.snap.own_window));
         }
-        let (mode, opt) = if shape == Shape::Compact {
-            (Mode::Compact, "@agb-width-compact")
-        } else {
-            (Mode::Full, "@agb-width")
-        };
-        let w = self.area.width.to_string();
-        let mut b = Batch::default();
-        b.push(["set-option", "-g", opt, &w]);
-        b.push(["set-option", "-g", "@agb-mode", mode.as_str()]);
-        b.push(["set-option", "-g", "@agb-last-mode", mode.as_str()]);
-        let _ = b.run();
-        self.cfg = Config::load().unwrap_or_else(|_| self.cfg.clone());
     }
 
     fn animating(&self) -> bool {
@@ -332,7 +313,6 @@ pub fn run() -> Result<()> {
             area: Rect::default(),
             press: None,
             focused_by_mouse: false,
-            last_width: 0,
         },
         &rx,
     );
@@ -376,6 +356,7 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App, rx: &mpsc::
         match rx.recv_timeout(timeout) {
             Ok(Msg::Term(Event::Resize(..))) => {
                 app.area = terminal.size().map(|s| Rect::new(0, 0, s.width, s.height))?;
+                app.reshape();
                 need = true;
             }
             Ok(Msg::Term(ev)) => {

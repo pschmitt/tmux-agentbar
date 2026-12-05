@@ -12,8 +12,9 @@ splits a zoomed window. A window left with only its sidebar closes.
 ## tmux hooks
 
 `init` sets hooks at index 88, so loading the plugin again replaces them:
-new windows, window switches, resized and unzoomed windows, killed panes and
-attaching clients run `sync` for the affected window or session; renamed or
+new windows, resized and unzoomed windows and killed panes run `sync` for
+the window, window switches and attaching clients for the whole session; a
+sidebar whose own size changes runs it for its window; renamed or
 moved windows wake the sidebars. Switching to a window also marks its
 finished agents as seen.
 

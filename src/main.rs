@@ -72,7 +72,7 @@ fn init() -> Result<()> {
     let mut b = Batch::default();
     for (hook, cmd) in [
         ("after-new-window", &window),
-        ("session-window-changed", &window),
+        ("session-window-changed", &session),
         ("window-resized", &window),
         ("after-kill-pane", &window),
         ("window-unzoomed", &window),
@@ -94,7 +94,7 @@ fn init() -> Result<()> {
     if b.run().is_err() {
         for (hook, cmd) in [
             ("after-new-window", &window),
-            ("session-window-changed", &window),
+            ("session-window-changed", &session),
             ("window-resized", &window),
             ("after-kill-pane", &window),
             ("window-unzoomed", &window),

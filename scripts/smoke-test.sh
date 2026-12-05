@@ -116,6 +116,18 @@ tmux select-window -t "$W2"
 "$BIN" compact
 eventually sidebar_size_is "$W1" "4x50" || fail "compact width: $(sidebars)"
 
+# The space of a closed neighbour goes to the panes, not the sidebar
+REAL="$(tmux list-panes -t "$W1" -F '#{pane_id} #{@agb_sidebar}' | awk '$2 != 1 { print $1 }')"
+tmux split-window -d -h -t "$REAL" 'sleep 600'
+tmux kill-pane -t "$REAL"
+eventually sidebar_size_is "$W1" "4x50" || fail "sidebar grew after its neighbour closed: $(sidebars)"
+
+# So does the space of a window that shrinks and grows again
+tmux resize-window -t "$W1" -x 100 -y 50
+tmux resize-window -t "$W1" -x 200 -y 50
+eventually sidebar_size_is "$W1" "4x50" || fail "sidebar grew with its window: $(sidebars)"
+[[ "$(tmux show-options -gv @agb-mode)" == "compact" ]] || fail "a resize changed the mode"
+
 # Splits keep a single sidebar; hiding removes them all and restores status
 tmux split-window -d -t "$W1" 'sleep 600'
 "$BIN" sync

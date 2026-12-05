@@ -137,7 +137,34 @@ pub fn poke(pids: Option<&[u32]>, sig: i32) {
     }
 }
 
+/// Holds an exclusive lock while alive: hooks fire in bursts (a closed pane
+/// runs several), and two syncs at once would both create a sidebar.
+struct Lock(#[allow(dead_code)] Option<fs::File>);
+
+impl Lock {
+    fn take() -> Self {
+        let dir = std::env::var("XDG_RUNTIME_DIR")
+            .or_else(|_| std::env::var("TMUX_TMPDIR"))
+            .unwrap_or_else(|_| "/tmp".into());
+        let uid = unsafe { libc::getuid() };
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(format!("{dir}/tmux-agentbar-{uid}.lock"))
+            .ok();
+        if let Some(f) = &file {
+            unsafe {
+                libc::flock(std::os::fd::AsRawFd::as_raw_fd(f), libc::LOCK_EX);
+            }
+        }
+        Self(file)
+    }
+}
+
 pub fn sync(scope: Scope) -> Result<()> {
+    // Released (closed) when dropped at the end of the sync
+    let _lock = Lock::take();
     let cfg = Config::load()?;
     let panes = match scope {
         Scope::All => tmux::list_panes(&["-a"])?,
