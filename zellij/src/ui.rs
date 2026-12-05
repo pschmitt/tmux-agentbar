@@ -145,7 +145,6 @@ enum Line {
     Title,
     Status,
     Detail,
-    Gap,
 }
 
 fn lines_for(w: &Tab, level: u8) -> Vec<Line> {
@@ -155,18 +154,15 @@ fn lines_for(w: &Tab, level: u8) -> Vec<Line> {
             if level >= 1 {
                 v.push(Line::Status);
             }
-            if level >= 3 && !a.prompt.is_empty() {
+            if level >= 2 && !a.prompt.is_empty() {
                 v.push(Line::Detail);
             }
         }
         None => {
-            if level >= 3 && !w.path.is_empty() {
+            if level >= 2 && !w.path.is_empty() {
                 v.push(Line::Detail);
             }
         }
-    }
-    if level >= 2 {
-        v.push(Line::Gap);
     }
     v
 }
@@ -184,7 +180,7 @@ pub fn full(c: &mut Canvas, tabs: &[Tab], session: &str, view: &View, t: &Theme)
     let height = c.height.saturating_sub(top);
 
     // The densest level that fits, else the tightest one, scrolled
-    let level = (0..=3u8)
+    let level = (0..=2u8)
         .rev()
         .find(|l| tabs.iter().map(|w| lines_for(w, *l).len()).sum::<usize>() <= height)
         .unwrap_or(0);
@@ -193,9 +189,6 @@ pub fn full(c: &mut Canvas, tabs: &[Tab], session: &str, view: &View, t: &Theme)
         for l in lines_for(w, level) {
             rows.push((i, l));
         }
-    }
-    if rows.last().is_some_and(|(_, l)| *l == Line::Gap) {
-        rows.pop();
     }
     let max_scroll = rows.len().saturating_sub(height);
     let mut scroll = view.scroll.min(max_scroll);
@@ -210,9 +203,6 @@ pub fn full(c: &mut Canvas, tabs: &[Tab], session: &str, view: &View, t: &Theme)
     for (row, (i, kind)) in rows.iter().enumerate().skip(scroll).take(height) {
         let w = &tabs[*i];
         let y = top + row - scroll;
-        if *kind == Line::Gap {
-            continue;
-        }
         if view.hover == Some(w.position) {
             c.fill(0, y, right, t.hover_bg);
         } else if w.active {
@@ -257,7 +247,6 @@ pub fn full(c: &mut Canvas, tabs: &[Tab], session: &str, view: &View, t: &Theme)
                 };
                 c.put(4, y, right.saturating_sub(1), text, Style::fg(t.dim).italic());
             }
-            Line::Gap => {}
         }
     }
     if scroll > 0 {
