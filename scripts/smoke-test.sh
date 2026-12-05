@@ -114,7 +114,7 @@ tmux select-window -t "$W2"
 
 # Compact mode narrows the columns
 "$BIN" compact
-eventually sidebar_size_is "$W1" "5x50" || fail "compact width: $(sidebars)"
+eventually sidebar_size_is "$W1" "4x50" || fail "compact width: $(sidebars)"
 
 # Splits keep a single sidebar; hiding removes them all and restores status
 tmux split-window -d -t "$W1" 'sleep 600'

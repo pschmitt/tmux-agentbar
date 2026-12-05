@@ -24,7 +24,7 @@ a phone in portrait.
 - **Agent states.** Hooks record whether an agent is working, needs you
   (a permission prompt), has finished while you looked elsewhere, or is
   idle, plus the last prompt. See [agent hooks](docs/agents.md).
-- **Responsive.** A full column (about 26 cells), a compact one (5 cells),
+- **Responsive.** A full column (about 26 cells), a compact one (4 cells),
   or a one-row strip of chips on narrow windows, picked from the window
   size; names shrink before chips disappear.
 - **Show, hide, compact.** `prefix e` toggles the sidebar, `prefix E`
@@ -52,13 +52,16 @@ Without Nix, `cargo install --git https://github.com/pschmitt/tmux-agentbar`
 and add `run-shell /path/to/plugin/tmux-agentbar.tmux` to `tmux.conf`. It
 needs tmux 3.2 or newer and a Nerd Font for the window icons.
 
+The package also installs `agbctl` and `tmux-agb`, short names for
+`tmux-agentbar`.
+
 ## Quick start
 
 ```sh
 tmux set -g @agb-mode full        # show it from the start
 tmux run-shell /path/to/tmux-agentbar.tmux
-tmux-agentbar compact             # or prefix E
-tmux-agentbar list                # the windows and agent states as text
+agbctl compact                    # or prefix E
+agbctl list                       # the windows and agent states as text
 ```
 
 Then wire the agent hooks as described in [agent hooks](docs/agents.md).

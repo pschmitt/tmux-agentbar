@@ -328,9 +328,7 @@ fn full(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme) -
         put(buf, area.x, y, right, b, bs);
         match kind {
             Line::Title => {
-                let idx = format!("{:>2}", w.index);
-                let mut x = put(buf, area.x + 1, y, right, &idx, Style::default().fg(t.dim));
-                x = put(buf, x + 1, y, right, &w.icon.glyph, icon_style(w, t));
+                let x = put(buf, area.x + 2, y, right, &w.icon.glyph, icon_style(w, t));
                 let tail: Option<(String, Style)> = match &w.agent {
                     Some(a) => state_glyph(a.state, view.frame)
                         .map(|g| (g.to_string(), Style::default().fg(state_color(a.state, t)))),
@@ -344,7 +342,7 @@ fn full(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme) -
             }
             Line::Status => {
                 let Some(a) = &w.agent else { continue };
-                let mut x = area.x + 6;
+                let mut x = area.x + 4;
                 x = put(
                     buf,
                     x,
@@ -366,7 +364,7 @@ fn full(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme) -
                 };
                 put(
                     buf,
-                    area.x + 6,
+                    area.x + 4,
                     y,
                     right.saturating_sub(1),
                     &text,
@@ -437,21 +435,13 @@ fn compact(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme
             Some((g, s)) => (g.to_string(), Style::default().fg(state_color(s, t))),
             None => (w.icon.glyph.clone(), icon_style(w, t)),
         };
-        let idx_w = area.width.saturating_sub(3).max(1) as usize;
-        let idx = format!("{:>idx_w$}", w.index);
-        let idx_style = if w.active {
-            Style::default().fg(t.bright).add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(t.muted)
-        };
-        let x = put(buf, area.x + 1, y, right, &idx, idx_style);
-        put(buf, x + 1, y, right, &glyph, gs);
+        put(buf, area.x + 2, y, right, &glyph, gs);
     }
     hits
 }
 
-/// One chip of the strip at a given name width (0: no name).
-fn chip(w: &Window, name_w: usize, view: &View) -> (String, String, String) {
+/// One chip of the strip at a given name width (0: no name): glyph, name.
+fn chip(w: &Window, name_w: usize, view: &View) -> (String, String) {
     let glyph = w
         .agent
         .as_ref()
@@ -463,12 +453,12 @@ fn chip(w: &Window, name_w: usize, view: &View) -> (String, String, String) {
     } else {
         format!(" {}", fit(&w.name, name_w))
     };
-    (format!(" {}", w.index), glyph, format!("{name} "))
+    (glyph, format!("{name} "))
 }
 
 fn chip_width(w: &Window, name_w: usize, view: &View) -> usize {
-    let (a, g, b) = chip(w, name_w, view);
-    a.width() + 1 + g.width() + b.width()
+    let (g, n) = chip(w, name_w, view);
+    1 + g.width() + n.width()
 }
 
 fn strip(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme) -> Vec<Hit> {
@@ -525,7 +515,7 @@ fn strip(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme) 
         if let Some(bg) = bg {
             fill(buf, rect, bg);
         }
-        let (idx, glyph, name) = chip(w, name_w, view);
+        let (glyph, name) = chip(w, name_w, view);
         let base = if w.active {
             Style::default().fg(t.bright).add_modifier(Modifier::BOLD)
         } else if waiting {
@@ -537,15 +527,7 @@ fn strip(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme) 
             Some(a) if a.state != State::Idle => Style::default().fg(state_color(a.state, t)),
             _ => icon_style(w, t),
         };
-        let mut cx = put(
-            buf,
-            x,
-            area.y,
-            right,
-            &idx,
-            if w.active { base } else { Style::default().fg(t.dim) },
-        );
-        cx = put(buf, cx + 1, area.y, right, &glyph, gs);
+        let cx = put(buf, x + 1, area.y, right, &glyph, gs);
         put(buf, cx, area.y, right, &name, base);
         if w.active {
             for ux in x..x + wd {

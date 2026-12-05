@@ -46,6 +46,7 @@
               substituteInPlace $out/share/tmux-plugins/tmux-agentbar/tmux-agentbar.tmux \
                 --replace-fail '@exe@' "$out/bin/tmux-agentbar"
               ln -s tmux-agentbar $out/bin/tmux-agb
+              ln -s tmux-agentbar $out/bin/agbctl
             '';
 
             passthru.tmuxPlugin = "share/tmux-plugins/tmux-agentbar/tmux-agentbar.tmux";
