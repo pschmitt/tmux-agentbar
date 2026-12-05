@@ -1,0 +1,27 @@
+[package]
+name = "tmux-agentbar"
+version = "0.1.0"
+edition = "2024"
+description = "A responsive tmux sidebar that knows what your coding agents are doing"
+license = "GPL-3.0-only"
+repository = "https://github.com/pschmitt/tmux-agentbar"
+publish = false
+
+[[bin]]
+name = "tmux-agentbar"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.29"
+libc = "0.2"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+serde_json = "1"
+signal-hook = "0.3"
+unicode-width = "0.2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

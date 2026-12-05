@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="tmux-agentbar logo: a terminal with a slim sidebar of agent states">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b4252"/>
+      <stop offset="1" stop-color="#242933"/>
+    </linearGradient>
+    <linearGradient id="rail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#434c5e"/>
+      <stop offset="1" stop-color="#2e3440"/>
+    </linearGradient>
+  </defs>
+  <!-- terminal window -->
+  <rect x="12" y="20" width="232" height="216" rx="36" fill="url(#bg)"/>
+  <rect x="12" y="20" width="232" height="216" rx="36" fill="none" stroke="#4c566a" stroke-width="4"/>
+  <!-- the sidebar -->
+  <path d="M48 20h40v216h-40a36 36 0 0 1-36-36V56a36 36 0 0 1 36-36z" fill="url(#rail)"/>
+  <rect x="86" y="20" width="4" height="216" fill="#88c0d0" opacity=".55"/>
+  <!-- active window: accent bar + working spinner -->
+  <rect x="16" y="56" width="7" height="40" rx="3.5" fill="#88c0d0"/>
+  <circle cx="54" cy="76" r="16" fill="none" stroke="#81a1c1" stroke-width="7" stroke-linecap="round" stroke-dasharray="70 31"/>
+  <!-- needs you -->
+  <path d="M54 110l18 18-18 18-18-18z" fill="#ebcb8b"/>
+  <!-- done -->
+  <path d="M40 182l10 10 20-22" fill="none" stroke="#a3be8c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- the agent's terminal -->
+  <path d="M118 72l22 18-22 18" fill="none" stroke="#88c0d0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="152" y="100" width="56" height="9" rx="4.5" fill="#d8dee9"/>
+  <rect x="118" y="138" width="96" height="8" rx="4" fill="#4c566a"/>
+  <rect x="118" y="162" width="72" height="8" rx="4" fill="#4c566a"/>
+  <rect x="118" y="186" width="84" height="8" rx="4" fill="#4c566a"/>
+</svg>

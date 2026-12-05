@@ -1,0 +1,76 @@
+<p align="center">
+  <img src="assets/logo.svg" width="160" alt="tmux-agentbar logo: a terminal with a slim sidebar of agent states">
+</p>
+
+<h1 align="center">tmux-agentbar</h1>
+
+<p align="center">
+  A responsive tmux sidebar that knows what your coding agents are doing.
+</p>
+
+<p align="center">
+  <a href="https://build.brkn.lol/badge/tmux-agentbar"><img src="https://build.brkn.lol/badge/tmux-agentbar.svg" alt="circus"></a>
+</p>
+
+One tmux window per agent session is a good way to run Claude Code, Codex
+and friends side by side, but the status line cannot tell you which of them
+waits for you. tmux-agentbar lists the windows of the session with each
+agent's state and how long it has been in it, and gives back the screen
+space when you do not need it: a slim column on a desktop, a single row on
+a phone in portrait.
+
+## Features
+
+- **Agent states.** Hooks record whether an agent is working, needs you
+  (a permission prompt), has finished while you looked elsewhere, or is
+  idle, plus the last prompt. See [agent hooks](docs/agents.md).
+- **Responsive.** A full column (about 26 cells), a compact one (5 cells),
+  or a one-row strip of chips on narrow windows, picked from the window
+  size; names shrink before chips disappear.
+- **Show, hide, compact.** `prefix e` toggles the sidebar, `prefix E`
+  switches between compact and full; dragging the border resizes it and
+  narrow enough becomes compact.
+- **Mouse.** Click a window to switch, drag one onto another to swap them,
+  scroll long lists, right-click for a menu (rename, new, kill, compact,
+  hide).
+- **Status bar optional.** It can turn tmux's own status line off while the
+  sidebar shows the windows, for example only for the strip.
+- **Cheap.** One small process per window, asleep unless its window is on
+  screen; hooks wake it, and it animates only while an agent works.
+
+## Install
+
+With Nix, add the flake and load the plugin file:
+
+```nix
+inputs.tmux-agentbar.url = "github:pschmitt/tmux-agentbar";
+# tmux.conf:
+#   run-shell ${tmux-agentbar}/share/tmux-plugins/tmux-agentbar/tmux-agentbar.tmux
+```
+
+Without Nix, `cargo install --git https://github.com/pschmitt/tmux-agentbar`
+and add `run-shell /path/to/plugin/tmux-agentbar.tmux` to `tmux.conf`. It
+needs tmux 3.2 or newer and a Nerd Font for the window icons.
+
+## Quick start
+
+```sh
+tmux set -g @agb-mode full        # show it from the start
+tmux run-shell /path/to/tmux-agentbar.tmux
+tmux-agentbar compact             # or prefix E
+tmux-agentbar list                # the windows and agent states as text
+```
+
+Then wire the agent hooks as described in [agent hooks](docs/agents.md).
+
+## Documentation
+
+| Topic | |
+| --- | --- |
+| [Configuration](docs/configuration.md) | Options, keys, layouts, icons and the status bar |
+| [Agent hooks](docs/agents.md) | Claude Code and Codex hooks and the states they set |
+| [How it works](docs/internals.md) | Panes, processes, tmux hooks and the pane options |
+
+## License
+
+GPL-3.0-only, see [LICENSE](LICENSE).

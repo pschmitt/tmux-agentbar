@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# End-to-end test against a private tmux server: init, sidebar creation,
+# drawing, agent hooks, the strip layout on narrow windows, compact mode,
+# the status bar and hiding.
+# Usage: smoke-test.sh PATH_TO_TMUX_AGENTBAR
+
+BIN="$(realpath "$1")"
+TMP="$(mktemp -d)"
+SOCKET="agb-smoke-$$"
+REAL_TMUX="$(command -v tmux)"
+FAILED=0
+
+cleanup() {
+  "$REAL_TMUX" -L "$SOCKET" kill-server 2>/dev/null
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+# Every tmux call, the binary's own included, goes to the test server
+mkdir -p "$TMP/bin"
+cat >"$TMP/bin/tmux" <<EOF
+#!/bin/sh
+exec "$REAL_TMUX" -L "$SOCKET" -f /dev/null "\$@"
+EOF
+chmod +x "$TMP/bin/tmux"
+export PATH="$TMP/bin:$PATH"
+unset TMUX TMUX_PANE
+export TMUX_TMPDIR="$TMP"
+
+fail() {
+  printf 'FAIL: %s\n' "$*" >&2
+  FAILED=1
+}
+
+# Retries a check for a few seconds: the hooks run in the background
+eventually() {
+  local i
+  for i in $(seq 1 30)
+  do
+    if "$@"
+    then
+      return 0
+    fi
+    sleep 0.2
+  done
+  return 1
+}
+
+sidebars() {
+  tmux list-panes -a -F '#{window_id} #{pane_width}x#{pane_height} #{@agb_sidebar}' | awk '$3 == 1'
+}
+
+sidebar_count_is() {
+  [[ "$(sidebars | wc -l)" -eq "$1" ]]
+}
+
+sidebar_of() {
+  tmux list-panes -t "$1" -F '#{pane_id} #{@agb_sidebar}' | awk '$2 == 1 { print $1 }'
+}
+
+sidebar_size_is() {
+  [[ "$(tmux list-panes -t "$1" -F '#{pane_width}x#{pane_height} #{@agb_sidebar}' | awk '$2 == 1 { print $1 }')" == "$2" ]]
+}
+
+captured_contains() {
+  local pane
+  pane="$(sidebar_of "$1")"
+  [[ -n "$pane" ]] && tmux capture-pane -p -t "$pane" | grep -qF -- "$2"
+}
+
+option_is() {
+  [[ "$(tmux show-options -pv -t "$1" "$2" 2>/dev/null)" == "$3" ]]
+}
+
+tmux new-session -d -s smoke -x 200 -y 50 -n agent-one 'sleep 600'
+tmux new-window -d -t smoke -n logs 'sleep 600'
+AGENT_PANE="$(tmux list-panes -t smoke:agent-one -F '#{pane_id}' | head -n 1)"
+W1="$(tmux display-message -p -t smoke:agent-one '#{window_id}')"
+W2="$(tmux display-message -p -t smoke:logs '#{window_id}')"
+
+tmux set-option -g @agb-mode full
+tmux set-option -g @agb-hide-status strip
+"$BIN" init || fail "init"
+
+eventually sidebar_count_is 2 || fail "expected 2 sidebars: $(sidebars)"
+eventually sidebar_size_is "$W1" "26x50" || fail "column size: $(sidebars)"
+eventually captured_contains "$W1" "agent-one" || fail "sidebar does not draw the window names"
+
+# An agent hook marks its pane, and the sidebar shows it
+printf '{"hook_event_name":"UserPromptSubmit","prompt":"refactor the frobnicator"}' |
+  TMUX_PANE="$AGENT_PANE" "$BIN" hook || fail "hook"
+option_is "$AGENT_PANE" @agb_state working || fail "hook did not set working"
+option_is "$AGENT_PANE" @agb_prompt "refactor the frobnicator" || fail "hook did not keep the prompt"
+printf '{"hook_event_name":"Notification","notification_type":"permission_prompt"}' |
+  TMUX_PANE="$AGENT_PANE" "$BIN" hook
+option_is "$AGENT_PANE" @agb_state waiting || fail "permission prompt is not waiting"
+printf '{"hook_event_name":"PostToolUse"}' | TMUX_PANE="$AGENT_PANE" "$BIN" hook
+option_is "$AGENT_PANE" @agb_state working || fail "tool use did not resume working"
+"$BIN" sync -t "$W1"
+eventually captured_contains "$W1" "refactor" || fail "sidebar does not show the prompt"
+
+# The unattended session counts as not looking: the turn ends as done
+printf '{"hook_event_name":"Stop"}' | TMUX_PANE="$AGENT_PANE" "$BIN" hook
+option_is "$AGENT_PANE" @agb_state done || fail "stop is not done"
+"$BIN" list | grep -q "agent-one" || fail "list"
+
+# A narrow window gets the strip, and the status bar goes away
+tmux resize-window -t "$W2" -x 60 -y 40
+"$BIN" sync -t "$W2"
+eventually sidebar_size_is "$W2" "60x1" || fail "no strip on a narrow window: $(sidebars)"
+tmux select-window -t "$W2"
+"$BIN" sync -t "$W2"
+[[ "$(tmux show-options -v -t smoke status)" == "off" ]] || fail "status bar not hidden with the strip"
+
+# Compact mode narrows the columns
+"$BIN" compact
+eventually sidebar_size_is "$W1" "5x50" || fail "compact width: $(sidebars)"
+
+# Splits keep a single sidebar; hiding removes them all and restores status
+tmux split-window -d -t "$W1" 'sleep 600'
+"$BIN" sync
+eventually sidebar_count_is 2 || fail "duplicate sidebars after a split: $(sidebars)"
+"$BIN" hide
+eventually sidebar_count_is 0 || fail "hide left sidebars: $(sidebars)"
+[[ -z "$(tmux show-options -qv -t smoke status)" ]] || fail "status bar not restored"
+
+# A window whose last real pane goes away closes with its sidebar
+"$BIN" show
+eventually sidebar_count_is 2 || fail "show"
+tmux kill-pane -t "$(tmux list-panes -t "$W2" -F '#{pane_id} #{@agb_sidebar}' | awk '$2 != 1 { print $1 }')"
+check_w2_gone() {
+  ! tmux list-windows -a -F '#{window_id}' | grep -qx "$W2"
+}
+eventually check_w2_gone || fail "window with only a sidebar left stays open"
+
+if [[ "$FAILED" -ne 0 ]]
+then
+  exit 1
+fi
+printf 'smoke test passed\n'
