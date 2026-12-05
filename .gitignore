@@ -1,3 +1,4 @@
 /target
+/zellij/target
 /result*
 .direnv/

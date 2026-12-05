@@ -37,6 +37,9 @@ a phone in portrait.
   sidebar shows the windows, for example only for the strip.
 - **Cheap.** One small process per window, asleep unless its window is on
   screen; hooks wake it, and it animates only while an agent works.
+- **zellij too.** `zellij-agentbar` is the same bar as a zellij plugin, with
+  a status line; agents report their state with zellij's OSC 7501. See
+  [zellij](docs/zellij.md).
 
 ## Install
 
@@ -73,6 +76,7 @@ Then wire the agent hooks as described in [agent hooks](docs/agents.md).
 | [Configuration](docs/configuration.md) | Options, keys, layouts, icons and the status bar |
 | [Agent hooks](docs/agents.md) | Claude Code and Codex hooks and the states they set |
 | [How it works](docs/internals.md) | Panes, processes, tmux hooks and the pane options |
+| [zellij](docs/zellij.md) | The zellij plugin: layout, keys, options and agent states |
 
 ## License
 

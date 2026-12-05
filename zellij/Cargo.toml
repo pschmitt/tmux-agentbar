@@ -1,0 +1,23 @@
+[package]
+name = "zellij-agentbar"
+version = "0.1.0"
+edition = "2021"
+description = "The agentbar as a zellij plugin: tabs, their agents and a status line"
+license = "GPL-3.0-only"
+repository = "https://github.com/pschmitt/tmux-agentbar"
+publish = false
+
+[dependencies]
+unicode-width = "0.2"
+
+# The plugin API of the zellij it runs in; only the plugin (wasm) needs it,
+# the library and its tests do not
+[target.'cfg(target_family = "wasm")'.dependencies]
+zellij-tile = "=0.46.0"
+zellij-utils = "=0.46.0"
+
+[profile.release]
+lto = true
+opt-level = "s"
+codegen-units = 1
+strip = true

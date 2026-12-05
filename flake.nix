@@ -4,6 +4,12 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
+    # The zellij plugin needs a Rust with the wasm32-wasip1 standard
+    # library, which the nixpkgs one lacks
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -11,12 +17,20 @@
       self,
       nixpkgs,
       flake-utils,
+      rust-overlay,
     }:
     flake-utils.lib.eachDefaultSystem (
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
         inherit ((builtins.fromTOML (builtins.readFile ./Cargo.toml)).package) version;
+        wasmToolchain = (rust-overlay.lib.mkRustBin { } pkgs).stable.latest.default.override {
+          targets = [ "wasm32-wasip1" ];
+        };
+        wasmPlatform = pkgs.makeRustPlatform {
+          rustc = wasmToolchain;
+          cargo = wasmToolchain;
+        };
       in
       {
         packages = {
@@ -61,6 +75,49 @@
             };
           };
           tmux-agentbar = self.packages.${system}.default;
+
+          # The zellij plugin: share/zellij/plugins/zellij-agentbar.wasm
+          zellij-agentbar = wasmPlatform.buildRustPackage {
+            pname = "zellij-agentbar";
+            inherit ((builtins.fromTOML (builtins.readFile ./zellij/Cargo.toml)).package) version;
+            src = pkgs.lib.fileset.toSource {
+              root = ./zellij;
+              fileset = pkgs.lib.fileset.unions [
+                ./zellij/Cargo.toml
+                ./zellij/Cargo.lock
+                ./zellij/src
+              ];
+            };
+            cargoLock.lockFile = ./zellij/Cargo.lock;
+
+            buildPhase = ''
+              runHook preBuild
+              cargo build --release --frozen --target wasm32-wasip1
+              runHook postBuild
+            '';
+            # The model and the drawing, natively (the plugin needs zellij)
+            checkPhase = ''
+              runHook preCheck
+              cargo test --release --frozen --lib --target ${pkgs.stdenv.hostPlatform.rust.rustcTarget}
+              runHook postCheck
+            '';
+            installPhase = ''
+              runHook preInstall
+              install -Dm644 target/wasm32-wasip1/release/zellij-agentbar.wasm \
+                $out/share/zellij/plugins/zellij-agentbar.wasm
+              runHook postInstall
+            '';
+
+            passthru.plugin = "share/zellij/plugins/zellij-agentbar.wasm";
+
+            meta = {
+              description = "The agentbar as a zellij plugin: tabs, their agents and a status line";
+              homepage = "https://github.com/pschmitt/tmux-agentbar";
+              license = pkgs.lib.licenses.gpl3Only;
+              maintainers = with pkgs.lib.maintainers; [ pschmitt ];
+              platforms = pkgs.lib.platforms.linux;
+            };
+          };
         };
 
         devShells.default = pkgs.mkShell {
@@ -73,6 +130,13 @@
             nixfmt
             statix
             deadnix
+          ];
+        };
+        # For the zellij plugin: cd zellij && cargo build --release
+        devShells.zellij = pkgs.mkShell {
+          packages = [
+            wasmToolchain
+            pkgs.zellij
           ];
         };
       }
@@ -88,6 +152,7 @@
         ];
         packages.aarch64-linux = [
           "default"
+          "zellij-agentbar"
         ];
       };
 
