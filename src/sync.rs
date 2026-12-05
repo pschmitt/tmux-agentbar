@@ -330,7 +330,7 @@ mod tests {
         assert_eq!(plan(&cfg("full"), &info(Some(col), 200)), Plan::Keep);
         assert_eq!(
             plan(&cfg("compact"), &info(Some(col), 200)),
-            Plan::Resize { strip: false, size: 4 }
+            Plan::Resize { strip: false, size: 3 }
         );
         assert_eq!(
             plan(&cfg("full"), &info(Some(col), 60)),

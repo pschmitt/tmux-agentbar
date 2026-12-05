@@ -9,7 +9,7 @@ by `tmux-agentbar sync` applies a change to a running server.
 | `@agb-mode` | `hidden` | `hidden`, `compact` or `full`; the current mode |
 | `@agb-default-mode` | | The mode when `@agb-mode` is unset, and what `show` uses first |
 | `@agb-width` | `26` | Width of the full column, in cells |
-| `@agb-width-compact` | `4` | Width of the compact column |
+| `@agb-width-compact` | `3` | Width of the compact column |
 | `@agb-layout` | `auto` | `auto`, `column` or `strip` |
 | `@agb-strip-below` | `90` | `auto` uses the strip for windows narrower than this |
 | `@agb-position` | `left` | `left` or `right` for the column |

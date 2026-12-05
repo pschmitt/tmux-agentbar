@@ -394,9 +394,7 @@ fn compact(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme
     let right = area.right();
     let mut hits = Vec::new();
     let n = snap.windows.len();
-    let airy = n * 2 <= area.height as usize;
-    let step = if airy { 2 } else { 1 };
-    let height = area.height as usize / step;
+    let height = area.height as usize;
     let max_scroll = n.saturating_sub(height);
     let mut scroll = view.scroll.min(max_scroll);
     if view.scroll == 0
@@ -406,7 +404,7 @@ fn compact(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme
         scroll = (a + 1).saturating_sub(height).min(max_scroll);
     }
     for (row, w) in snap.windows.iter().enumerate().skip(scroll).take(height) {
-        let y = area.y + ((row - scroll) * step) as u16;
+        let y = area.y + (row - scroll) as u16;
         let rect = Rect {
             x: area.x,
             y,
@@ -419,10 +417,7 @@ fn compact(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme
             fill(buf, rect, t.active_bg);
         }
         hits.push(Hit {
-            rect: Rect {
-                height: step as u16,
-                ..rect
-            },
+            rect,
             window: w.id.clone(),
         });
         let (b, bs) = bar(w, view, t);
@@ -435,7 +430,7 @@ fn compact(buf: &mut Buffer, area: Rect, snap: &Snapshot, view: &View, t: &Theme
             Some((g, s)) => (g.to_string(), Style::default().fg(state_color(s, t))),
             None => (w.icon.glyph.clone(), icon_style(w, t)),
         };
-        put(buf, area.x + 2, y, right, &glyph, gs);
+        put(buf, area.x + 1, y, right, &glyph, gs);
     }
     hits
 }

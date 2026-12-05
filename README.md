@@ -24,7 +24,7 @@ a phone in portrait.
 - **Agent states.** Hooks record whether an agent is working, needs you
   (a permission prompt), has finished while you looked elsewhere, or is
   idle, plus the last prompt. See [agent hooks](docs/agents.md).
-- **Responsive.** A full column (about 26 cells), a compact one (4 cells),
+- **Responsive.** A full column (about 26 cells), a compact one (3 cells),
   or a one-row strip of chips on narrow windows, picked from the window
   size; names shrink before chips disappear.
 - **Show, hide, compact.** `prefix e` toggles the sidebar, `prefix E`

@@ -154,7 +154,7 @@ impl Config {
             mode,
             last_mode,
             width_full: num("@agb-width", 26),
-            width_compact: num("@agb-width-compact", 4),
+            width_compact: num("@agb-width-compact", 3),
             layout: match get("@agb-layout") {
                 "column" => LayoutPref::Column,
                 "strip" => LayoutPref::Strip,
