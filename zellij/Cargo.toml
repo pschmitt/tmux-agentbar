@@ -13,7 +13,7 @@ unicode-width = "0.2"
 # The plugin API of the zellij it runs in; only the plugin (wasm) needs it,
 # the library and its tests do not
 [target.'cfg(target_family = "wasm")'.dependencies]
-zellij-tile = "=0.46.0"
+zellij-tile = "=0.46.1"
 zellij-utils = "=0.46.1"
 
 [profile.release]
