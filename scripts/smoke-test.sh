@@ -102,6 +102,15 @@ eventually captured_contains "$W1" "refactor" || fail "sidebar does not show the
 # The unattended session counts as not looking: the turn ends as done
 printf '{"hook_event_name":"Stop"}' | TMUX_PANE="$AGENT_PANE" "$BIN" hook
 option_is "$AGENT_PANE" @agb_state done || fail "stop is not done"
+
+# @agb-on-state-change runs for the pane after a state change
+tmux set -g @agb-on-state-change 'set -g @smoke-changed "#{pane_id} #{@agb_state}"'
+printf '{"hook_event_name":"Notification","notification_type":"permission_prompt"}' |
+  TMUX_PANE="$AGENT_PANE" "$BIN" hook
+[[ "$(tmux show-options -gv @smoke-changed)" == "$AGENT_PANE waiting" ]] ||
+  fail "state change hook: $(tmux show-options -gv @smoke-changed)"
+tmux set -gu @agb-on-state-change
+printf '{"hook_event_name":"Stop"}' | TMUX_PANE="$AGENT_PANE" "$BIN" hook
 "$BIN" list | grep -q "agent-one" || fail "list"
 
 # A narrow window gets the strip, and the status bar goes away

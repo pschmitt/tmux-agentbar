@@ -150,6 +150,7 @@ fn hook() -> Result<()> {
             }
         }
     }
+    b.push(tmux::state_change_hook(&pane));
     // A hook must never fail the agent's turn
     let _ = b.run();
     sync::poke(None, libc::SIGUSR1);

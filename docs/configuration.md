@@ -17,6 +17,7 @@ by `tmux-agentbar sync` applies a change to a running server.
 | `@agb-key` | `e` | Prefix key that shows or hides the sidebar; `none` binds nothing |
 | `@agb-key-compact` | `E` | Prefix key that switches between compact and full |
 | `@agb-icons` | | A file of icon rules, see below |
+| `@agb-on-state-change` | | tmux commands to run after an agent's state changes, see [agent hooks](agents.md#reacting-to-state-changes) |
 
 The sidebar keeps its configured width: when tmux hands it space (a closed
 neighbour, a window that shrank and grew again, a drag on its border), it

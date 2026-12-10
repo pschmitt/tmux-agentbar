@@ -235,6 +235,7 @@ pub fn sync(scope: Scope) -> Result<()> {
         if ps.iter().any(|p| p.window_active && p.session_attached) {
             for p in ps.iter().filter(|p| p.state == Some(crate::state::State::Done)) {
                 b.push(["set-option", "-p", "-t", &p.pane_id, "@agb_state", "idle"]);
+                b.push(crate::tmux::state_change_hook(&p.pane_id));
             }
         }
         // The sidebar of a window that just came on screen redraws right away

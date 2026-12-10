@@ -47,6 +47,13 @@ impl Batch {
     }
 }
 
+/// Runs the tmux commands of the global option `@agb-on-state-change` for a
+/// pane whose state just changed, with formats expanded for that pane. An
+/// unset option runs nothing.
+pub fn state_change_hook(pane: &str) -> [String; 5] {
+    ["run-shell", "-C", "-t", pane, "#{E:@agb-on-state-change}"].map(String::from)
+}
+
 /// tmux's format quoting for user options read back by `show-options`.
 fn unquote(v: &str) -> String {
     let v = v.trim();

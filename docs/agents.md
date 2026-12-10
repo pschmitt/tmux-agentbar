@@ -59,3 +59,18 @@ windows do not show "needs you".
 
 Other tools can set these options themselves; `tmux-agentbar poke` then
 refreshes the visible sidebars.
+
+## Reacting to state changes
+
+After a hook changes a pane's state, and after switching to a window marks
+its finished agents as seen, tmux-agentbar runs the tmux commands in the
+global option `@agb-on-state-change`, with formats expanded for that pane:
+
+```sh
+tmux set -g @agb-on-state-change \
+  'run-shell -b "notify-send \"#{window_name}\" \"#{@agb_state}\""'
+```
+
+Unset, it runs nothing. The [TermuxPP tmux plugin](https://github.com/pschmitt/termuxpp)
+sets it to report the states to the TermuxPP app, which shows Android
+notifications for agents that need you.
