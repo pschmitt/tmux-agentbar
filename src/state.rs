@@ -73,6 +73,9 @@ pub enum Action {
     Set(State),
     /// A new prompt: working, with the prompt as the summary.
     Prompt(String),
+    /// A model call starts (agy has no prompt event): working with this
+    /// prompt, unless already working (the clock and summary stay).
+    Begin(String),
     /// Back to working unless already working (keeps the clock running
     /// through tool calls; ends a permission wait once the tool ran).
     Resume,
@@ -84,9 +87,16 @@ pub enum Action {
 }
 
 pub fn action_for(event: &Value) -> Action {
-    let name = event.get("hook_event_name").and_then(Value::as_str).unwrap_or_default();
+    // Claude and Codex send snake_case keys, Antigravity (agy) camelCase ones
+    let name = event
+        .get("hook_event_name")
+        .or_else(|| event.get("hookEventName"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     let field = |k: &str| event.get(k).and_then(Value::as_str).unwrap_or_default();
     match name {
+        "PreInvocation" => Action::Begin(summarize(field("lastUserInput"), 160)),
+        "PostInvocation" => Action::Resume,
         // A compaction restarts the session in the middle of a turn
         "SessionStart" if field("source") == "compact" => Action::Ignore,
         "SessionStart" => Action::Set(State::Idle),
@@ -163,6 +173,11 @@ mod tests {
         );
         assert_eq!(action_for(&json!({"hook_event_name": "SessionEnd"})), Action::Clear);
         assert_eq!(action_for(&json!({})), Action::Ignore);
+        assert_eq!(
+            action_for(&json!({"hookEventName": "PreInvocation", "lastUserInput": "fix\n it"})),
+            Action::Begin("fix it".into())
+        );
+        assert_eq!(action_for(&json!({"hookEventName": "Stop"})), Action::Finished);
     }
 
     #[test]

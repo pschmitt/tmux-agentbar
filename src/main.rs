@@ -127,6 +127,16 @@ fn hook() -> Result<()> {
             b.push(["if-shell", "-F", "-t", &pane, "1", &set("working")]);
             b.push(["set-option", "-p", "-t", &pane, "@agb_prompt", &p]);
         }
+        Action::Begin(p) => {
+            let state = tmux::run(&["display-message", "-p", "-t", &pane, "#{@agb_state}"]).unwrap_or_default();
+            if state.trim() == "working" {
+                return Ok(());
+            }
+            b.push(["if-shell", "-F", "-t", &pane, "1", &set("working")]);
+            if !p.is_empty() {
+                b.push(["set-option", "-p", "-t", &pane, "@agb_prompt", &p]);
+            }
+        }
         Action::Resume => b.push([
             "if-shell",
             "-F",
