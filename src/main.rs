@@ -106,6 +106,9 @@ fn init() -> Result<()> {
             let _ = tmux::run(&["set-hook", "-g", &format!("{hook}[88]"), cmd]);
         }
     }
+    // tmux-harnessd's state changes wake the sidebars (it is not an error
+    // when tmux refuses the option: the sidebars still refresh on window events)
+    let _ = tmux::wire_harness(&exe);
     sync::sync(Scope::All)
 }
 

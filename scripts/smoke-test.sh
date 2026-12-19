@@ -113,6 +113,21 @@ tmux set -gu @agb-on-state-change
 printf '{"hook_event_name":"Stop"}' | TMUX_PANE="$AGENT_PANE" "$BIN" hook
 "$BIN" list | grep -q "agent-one" || fail "list"
 
+# tmux-harnessd's @harness_* options win over the hook's, and init wired the poke
+# into @harness-on-state-change once, next to whatever was there
+tmux set-option -p -t "$AGENT_PANE" @harness_state waiting
+tmux set-option -p -t "$AGENT_PANE" @harness_since "$(date +%s)"
+"$BIN" list | grep -q "agent-one.*waiting" || fail "list ignores @harness_state: $("$BIN" list)"
+tmux set-option -p -t "$AGENT_PANE" -u @harness_state
+tmux set-option -p -t "$AGENT_PANE" -u @harness_since
+[[ "$(tmux show-options -gqv @harness-on-state-change | grep -o ' poke"' | wc -l)" == 1 ]] ||
+  fail "init did not wire the poke once: $(tmux show-options -gqv @harness-on-state-change)"
+tmux set-option -g @harness-on-state-change 'set -g @smoke-other 1'
+"$BIN" init
+"$BIN" init
+[[ "$(tmux show-options -gqv @harness-on-state-change)" == "set -g @smoke-other 1 ; run-shell -b \"'$BIN' poke\"" ]] ||
+  fail "poke not appended once next to another command: $(tmux show-options -gqv @harness-on-state-change)"
+
 # A narrow window gets the strip, and the status bar goes away
 tmux resize-window -t "$W2" -x 60 -y 40
 "$BIN" sync -t "$W2"

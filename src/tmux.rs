@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use crate::state::State;
+use crate::state::{Options, State, resolve};
 
 /// Field separator for list formats. Printable ASCII on purpose: without a
 /// UTF-8 locale tmux replaces control characters in its output with `_`.
@@ -52,6 +52,50 @@ impl Batch {
 /// unset option runs nothing.
 pub fn state_change_hook(pane: &str) -> [String; 5] {
     ["run-shell", "-C", "-t", pane, "#{E:@agb-on-state-change}"].map(String::from)
+}
+
+/// The global option tmux-harnessd runs, for the pane, after it wrote the
+/// pane's `@harness_*` options.
+pub const HARNESS_HOOK: &str = "@harness-on-state-change";
+
+fn poke_segment(exe: &str) -> String {
+    format!("run-shell -b \"'{exe}' poke\"")
+}
+
+/// The value of `@harness-on-state-change` that also pokes the sidebars, or
+/// `None` when it already does. Whatever else the option holds (another
+/// plugin's command, the user's) stays; our segment is replaced in place
+/// when the binary moved (an upgrade), never added twice.
+pub fn with_poke(current: &str, exe: &str) -> Option<String> {
+    let segment = poke_segment(exe);
+    let current = current.trim();
+    let tail = "' poke\"";
+    if let Some(end) = current.find(tail).map(|i| i + tail.len()) {
+        let head = "run-shell -b \"'";
+        if let Some(start) = current[..end].rfind(head)
+            && current[start + head.len()..end - tail.len()].ends_with("agentbar")
+        {
+            if current[start..end] == segment {
+                return None;
+            }
+            return Some(format!("{}{}{}", &current[..start], segment, &current[end..]));
+        }
+    }
+    Some(if current.is_empty() {
+        segment
+    } else {
+        format!("{current} ; {segment}")
+    })
+}
+
+/// Makes tmux-harnessd's state changes redraw the sidebars, without
+/// polling. Idempotent: reloading the configuration does not stack it.
+pub fn wire_harness(exe: &str) -> Result<()> {
+    let current = run(&["show-options", "-gqv", HARNESS_HOOK])?;
+    if let Some(value) = with_poke(current.trim_end_matches('\n'), exe) {
+        run(&["set-option", "-g", HARNESS_HOOK, &value])?;
+    }
+    Ok(())
 }
 
 /// tmux's format quoting for user options read back by `show-options`.
@@ -231,6 +275,8 @@ pub struct Pane {
     pub state: Option<State>,
     pub since: Option<u64>,
     pub prompt: String,
+    /// The state comes from tmux-harnessd's `@harness_*` options.
+    pub harness: bool,
     pub sidebar: bool,
     pub start_command: String,
 }
@@ -264,6 +310,9 @@ const FIELDS: &[&str] = &[
     "@agb_prompt",
     "@agb_sidebar",
     "pane_start_command",
+    "@harness_state",
+    "@harness_since",
+    "@harness_prompt",
 ];
 
 pub fn format() -> String {
@@ -275,6 +324,18 @@ pub fn parse_line(line: &str) -> Option<Pane> {
     if f.len() != FIELDS.len() {
         return None;
     }
+    let shown = resolve(
+        Options {
+            state: f[28],
+            since: f[29],
+            prompt: f[30],
+        },
+        Options {
+            state: f[23],
+            since: f[24],
+            prompt: f[25],
+        },
+    );
     let flag = |i: usize| f[i] != "0" && !f[i].is_empty();
     let n16 = |i: usize| f[i].parse().unwrap_or(0);
     let start = f[27];
@@ -302,9 +363,10 @@ pub fn parse_line(line: &str) -> Option<Pane> {
         command: f[20].into(),
         path: f[21].into(),
         agent: f[22].into(),
-        state: State::parse(f[23]),
-        since: f[24].parse().ok(),
-        prompt: f[25].into(),
+        state: shown.state,
+        since: shown.since,
+        prompt: shown.prompt,
+        harness: shown.harness,
         sidebar: flag(26) || (start.contains("agentbar") && start.contains("render")),
         start_command: start.into(),
     })
@@ -361,15 +423,35 @@ mod tests {
             "fix it",
             "",
             "/nix/store/x/bin/tmux-agentbar render",
+            "",
+            "",
+            "",
         ];
         let line = vals.join(SEP);
         let p = parse_line(&line).unwrap();
+        assert!(!p.harness);
         assert_eq!(p.window_name, "my win");
         assert!(p.window_bell && !p.window_zoomed);
         assert_eq!(p.state, Some(State::Waiting));
         assert_eq!(p.since, Some(1_700_000_000));
         assert!(p.sidebar);
         assert!(parse_line("nope").is_none());
+    }
+
+    #[test]
+    fn harness_state_wins_in_a_listing() {
+        let mut vals: Vec<String> = vec![String::new(); FIELDS.len()];
+        vals[23] = "working".into();
+        vals[24] = "5".into();
+        vals[28] = "waiting".into();
+        vals[29] = "9".into();
+        vals[30] = "approve?".into();
+        let p = parse_line(&vals.join(SEP)).unwrap();
+        assert_eq!((p.state, p.since, p.harness), (Some(State::Waiting), Some(9), true));
+        assert_eq!(p.prompt, "approve?");
+        vals[28].clear();
+        let p = parse_line(&vals.join(SEP)).unwrap();
+        assert_eq!((p.state, p.since, p.harness), (Some(State::Working), Some(5), false));
     }
 
     #[test]
@@ -392,6 +474,24 @@ mod tests {
         assert!(!c.strip_for(10));
         assert_eq!(c.hide_status, HideStatus::Strip);
         assert_eq!(c.column_width(Mode::Full), 30);
+    }
+
+    #[test]
+    fn wires_the_poke_idempotently() {
+        let exe = "/nix/store/a/bin/tmux-agentbar";
+        let ours = "run-shell -b \"'/nix/store/a/bin/tmux-agentbar' poke\"";
+        assert_eq!(with_poke("", exe).as_deref(), Some(ours));
+        assert_eq!(with_poke(ours, exe), None);
+        let other = "run-shell -b \"'/x/notify.sh' report '#{session_id}'\"";
+        let both = format!("{other} ; {ours}");
+        assert_eq!(with_poke(other, exe), Some(both.clone()));
+        assert_eq!(with_poke(&both, exe), None);
+        // An upgraded binary replaces our segment in place, keeping the rest
+        let old = format!("{other} ; run-shell -b \"'/nix/store/old/bin/tmux-agentbar' poke\" ; display x");
+        assert_eq!(with_poke(&old, exe), Some(format!("{other} ; {ours} ; display x")));
+        // Somebody else's poke is not ours
+        let foreign = "run-shell -b \"'/bin/foo' poke\"";
+        assert_eq!(with_poke(foreign, exe), Some(format!("{foreign} ; {ours}")));
     }
 
     #[test]

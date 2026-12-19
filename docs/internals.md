@@ -18,6 +18,10 @@ sidebar whose own size changes runs it for its window; renamed or
 moved windows wake the sidebars. Switching to a window also marks its
 finished agents as seen.
 
+`init` also appends `tmux-agentbar poke` to the global option
+`@harness-on-state-change`, which tmux-harnessd runs after it wrote a pane's
+`@harness_*` state options; the listing reads those before `@agb_*`.
+
 ## Processes
 
 A render process lists the panes of its session with one `tmux list-panes`

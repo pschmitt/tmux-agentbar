@@ -66,6 +66,45 @@ impl State {
     }
 }
 
+/// A pane's state options as listed, from either writer.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options<'a> {
+    pub state: &'a str,
+    pub since: &'a str,
+    pub prompt: &'a str,
+}
+
+/// The state shown for a pane, and where it came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub state: Option<State>,
+    pub since: Option<u64>,
+    pub prompt: String,
+    /// Written by tmux-harnessd (`@harness_*`), not by `tmux-agentbar hook`.
+    pub harness: bool,
+}
+
+/// tmux-harnessd's `@harness_*` options win when `@harness_state` holds a
+/// state we know (the daemon writes the same five values the hook does);
+/// otherwise the `@agb_*` options of `tmux-agentbar hook` apply: hosts
+/// without the daemon, and zellij.
+pub fn resolve(harness: Options, agb: Options) -> Resolved {
+    if let Some(state) = State::parse(harness.state) {
+        return Resolved {
+            state: Some(state),
+            since: harness.since.parse().ok(),
+            prompt: harness.prompt.into(),
+            harness: true,
+        };
+    }
+    Resolved {
+        state: State::parse(agb.state),
+        since: agb.since.parse().ok(),
+        prompt: agb.prompt.into(),
+        harness: false,
+    }
+}
+
 /// What a hook event does to the pane's state.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
@@ -186,6 +225,67 @@ mod tests {
         assert_eq!(summarize("{", 10), "");
         assert_eq!(summarize("one two three", 7), "one tw…");
         assert_eq!(summarize("x\u{7}y", 10), "xy");
+    }
+
+    #[test]
+    fn harness_options_win_over_agb() {
+        let h = Options {
+            state: "waiting",
+            since: "10",
+            prompt: "from harness",
+        };
+        let a = Options {
+            state: "working",
+            since: "5",
+            prompt: "from hook",
+        };
+        let r = resolve(h, a);
+        assert_eq!(r.state, Some(State::Waiting));
+        assert_eq!(
+            (r.since, r.prompt.as_str(), r.harness),
+            (Some(10), "from harness", true)
+        );
+        // Harness set, agb unset
+        assert_eq!(resolve(h, Options::default()).state, Some(State::Waiting));
+    }
+
+    #[test]
+    fn agb_is_the_fallback() {
+        let a = Options {
+            state: "done",
+            since: "5",
+            prompt: "p",
+        };
+        for harness_state in ["", "bogus"] {
+            let r = resolve(
+                Options {
+                    state: harness_state,
+                    since: "99",
+                    prompt: "ignored",
+                },
+                a,
+            );
+            assert_eq!(r.state, Some(State::Done));
+            assert_eq!((r.since, r.prompt.as_str(), r.harness), (Some(5), "p", false));
+        }
+        assert_eq!(resolve(Options::default(), Options::default()).state, None);
+    }
+
+    #[test]
+    fn harness_values_map_to_states() {
+        for (v, s) in [
+            ("idle", State::Idle),
+            ("done", State::Done),
+            ("working", State::Working),
+            ("waiting", State::Waiting),
+            ("error", State::Error),
+        ] {
+            let h = Options {
+                state: v,
+                ..Default::default()
+            };
+            assert_eq!(resolve(h, Options::default()).state, Some(s));
+        }
     }
 
     #[test]

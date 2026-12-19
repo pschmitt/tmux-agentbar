@@ -24,6 +24,36 @@ Agents without hooks still appear: panes running `claude`, `codex`,
 `gemini`, `opencode`, `copilot`, `aider` and a few more count as agents,
 in the idle state.
 
+## tmux-harness
+
+[tmux-harness](https://github.com/pschmitt/tmux-harness) runs one daemon per
+tmux server that follows the agents itself, so the hooks are not needed.
+It writes the pane options `@harness_state`, `@harness_since` and
+`@harness_prompt` (the same values as `@agb_*`: `idle`, `done`, `working`,
+`waiting`, `error`) and then runs the global `@harness-on-state-change`.
+
+- A pane with `@harness_state` set shows that state; a pane without it
+  (a host without the daemon, an agent the daemon does not follow, zellij)
+  falls back to `@agb_*`, so `tmux-agentbar hook` keeps working unchanged.
+  An unknown `@harness_state` value counts as unset.
+- The daemon decides between `done` and `idle` when a turn ends. It does not
+  clear `done` on a visit, so the sidebar shows a harness `done` as idle
+  while its window is the active one of an attached session, and as done
+  again only if it is still `done` when you look elsewhere (it never writes
+  the daemon's options).
+- To redraw on a change without polling, `tmux-agentbar init` (the plugin
+  file runs it) appends `run-shell -b "'/path/to/tmux-agentbar' poke"` to
+  `@harness-on-state-change`, keeping what the option holds. Reloading does
+  not add it twice; after an upgrade it replaces its own segment in place.
+  To do it by hand:
+
+  ```sh
+  tmux set -ag @harness-on-state-change ' ; run-shell -b "tmux-agentbar poke"'
+  ```
+
+  Another plugin that overwrites the option drops the poke until the next
+  `tmux-agentbar init`; it should add to the value instead.
+
 ## Claude Code
 
 In `settings.json`:
@@ -57,7 +87,7 @@ windows do not show "needs you".
 | `@agb_prompt` | The last prompt, one line, at most 160 characters |
 | `@agent` | Optional: the agent variant (for example a wrapper's name), used for icons |
 
-Other tools can set these options themselves; `tmux-agentbar poke` then
+tmux-harnessd writes the `@harness_*` equivalents, which take precedence. Other tools can set these options themselves; `tmux-agentbar poke` then
 refreshes the visible sidebars.
 
 ## Reacting to state changes

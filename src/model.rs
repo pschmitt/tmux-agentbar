@@ -206,8 +206,15 @@ pub fn build(panes: &[Pane], own_pane: &str, rules: &[IconRule]) -> Snapshot {
             w.path = p.path.clone();
         }
         if is_agent(p) {
+            let mut state = p.state.unwrap_or(State::Idle);
+            // tmux-harnessd marks a turn that ended off screen as done and
+            // does not clear it on a visit: looking at the window is seeing it
+            // (`sync` records that for the agentbar hook's own states)
+            if p.harness && state == State::Done && p.window_active && p.session_attached {
+                state = State::Idle;
+            }
             let agent = Agent {
-                state: p.state.unwrap_or(State::Idle),
+                state,
                 since: p.since,
                 prompt: p.prompt.clone(),
             };
@@ -281,6 +288,24 @@ mod tests {
         assert_eq!(snap.windows[0].id, "@2");
         assert!(snap.windows[0].agent.is_none());
         assert_eq!(snap.windows[1].agent.as_ref().unwrap().state, State::Waiting);
+    }
+
+    #[test]
+    fn harness_done_is_seen_in_the_active_window() {
+        let done = |active: bool, attached: bool, harness: bool| {
+            let mut p = pane("@1", 1, "%1", "claude");
+            p.state = Some(State::Done);
+            p.harness = harness;
+            p.window_active = active;
+            p.session_attached = attached;
+            let snap = build(&[p], "%9", &default_icons());
+            snap.windows[0].agent.as_ref().unwrap().state
+        };
+        assert_eq!(done(true, true, true), State::Idle);
+        assert_eq!(done(false, true, true), State::Done);
+        assert_eq!(done(true, false, true), State::Done);
+        // The hook's own state is acknowledged by `sync`, not here
+        assert_eq!(done(true, true, false), State::Done);
     }
 
     #[test]

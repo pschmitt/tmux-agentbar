@@ -233,7 +233,11 @@ pub fn sync(scope: Scope) -> Result<()> {
         }
         // Looking at a window acknowledges its finished agents
         if ps.iter().any(|p| p.window_active && p.session_attached) {
-            for p in ps.iter().filter(|p| p.state == Some(crate::state::State::Done)) {
+            // tmux-harnessd's panes are not ours to write: the model shows them as seen
+            for p in ps
+                .iter()
+                .filter(|p| !p.harness && p.state == Some(crate::state::State::Done))
+            {
                 b.push(["set-option", "-p", "-t", &p.pane_id, "@agb_state", "idle"]);
                 b.push(crate::tmux::state_change_hook(&p.pane_id));
             }

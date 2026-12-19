@@ -21,9 +21,10 @@ a phone in portrait.
 
 ## Features
 
-- **Agent states.** Hooks record whether an agent is working, needs you
-  (a permission prompt), has finished while you looked elsewhere, or is
-  idle, plus the last prompt. See [agent hooks](docs/agents.md).
+- **Agent states.** Shows whether an agent is working, needs you (a
+  permission prompt), has finished while you looked elsewhere, or is idle,
+  plus the last prompt: from [tmux-harness](docs/agents.md#tmux-harness)
+  when its daemon runs, else from agent hooks. See [agent hooks](docs/agents.md).
 - **Responsive.** A full column (about 26 cells), a compact one (3 cells),
   or a one-row strip of chips on narrow windows, picked from the window
   size; names shrink before chips disappear.
