@@ -17,12 +17,10 @@ by `tmux-agentbar sync` applies a change to a running server.
 | `@agb-key` | `e` | Prefix key that shows or hides the sidebar; `none` binds nothing |
 | `@agb-key-compact` | `E` | Prefix key that switches between compact and full |
 | `@agb-icons` | | A file of icon rules, see below |
-| `@agb-on-state-change` | | tmux commands to run after an agent's state changes, see [agent hooks](agents.md#reacting-to-state-changes) |
 
-Not set by you, but read: `@harness_state`, `@harness_since` and
-`@harness_prompt` (pane options of tmux-harnessd) take precedence over
-`@agb_*`, and `init` appends a poke to the global `@harness-on-state-change`;
-see [tmux-harness](agents.md#tmux-harness).
+Agent states come from tmux-harnessd (`$TMUX_HARNESS_SOCKET`, else its
+default socket for the tmux server), and `init` appends a poke to the global
+`@harness-on-state-change`; see [agent states](agents.md).
 
 The sidebar keeps its configured width: when tmux hands it space (a closed
 neighbour, a window that shrank and grew again, a drag on its border), it

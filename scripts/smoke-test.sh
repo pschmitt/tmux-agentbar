@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test against a private tmux server: init, sidebar creation,
-# drawing, agent hooks, the strip layout on narrow windows, compact mode,
+# drawing, agent states from a stand-in daemon, the strip layout on narrow windows, compact mode,
 # the status bar and hiding.
 # Usage: smoke-test.sh PATH_TO_TMUX_AGENTBAR
 
@@ -26,6 +26,10 @@ chmod +x "$TMP/bin/tmux"
 export PATH="$TMP/bin:$PATH"
 unset TMUX TMUX_PANE
 export TMUX_TMPDIR="$TMP"
+# Where the sidebars look for tmux-harnessd (the default is derived from
+# $XDG_RUNTIME_DIR and the tmux socket's name, which the unit tests cover)
+HARNESS_SOCK="$TMP/harness.sock"
+export TMUX_HARNESS_SOCKET="$HARNESS_SOCK"
 
 fail() {
   printf 'FAIL: %s\n' "$*" >&2
@@ -86,40 +90,58 @@ eventually sidebar_count_is 2 || fail "expected 2 sidebars: $(sidebars)"
 eventually sidebar_size_is "$W1" "26x50" || fail "column size: $(sidebars)"
 eventually captured_contains "$W1" "agent-one" || fail "sidebar does not draw the window names"
 
-# An agent hook marks its pane, and the sidebar shows it
-printf '{"hook_event_name":"UserPromptSubmit","prompt":"refactor the frobnicator"}' |
-  TMUX_PANE="$AGENT_PANE" "$BIN" hook || fail "hook"
-option_is "$AGENT_PANE" @agb_state working || fail "hook did not set working"
-option_is "$AGENT_PANE" @agb_prompt "refactor the frobnicator" || fail "hook did not keep the prompt"
-printf '{"hook_event_name":"Notification","notification_type":"permission_prompt"}' |
-  TMUX_PANE="$AGENT_PANE" "$BIN" hook
-option_is "$AGENT_PANE" @agb_state waiting || fail "permission prompt is not waiting"
-printf '{"hook_event_name":"PostToolUse"}' | TMUX_PANE="$AGENT_PANE" "$BIN" hook
-option_is "$AGENT_PANE" @agb_state working || fail "tool use did not resume working"
-"$BIN" sync -t "$W1"
+# A stand-in for tmux-harnessd: serves GET /v1/sessions from a JSON file on a
+# Unix socket (HARNESS_SOCK, exported before the tmux server starts).
+mkdir -p "$TMP/run"
+SESSIONS_JSON="$TMP/sessions.json"
+printf '{"host":"smoke","sessions":[]}' >"$SESSIONS_JSON"
+python3 - "$HARNESS_SOCK" "$SESSIONS_JSON" <<'PY' &
+import socket, sys, os
+path, data = sys.argv[1:3]
+srv = socket.socket(socket.AF_UNIX)
+srv.bind(path)
+srv.listen(8)
+while True:
+    c, _ = srv.accept()
+    c.recv(4096)
+    body = open(data, "rb").read()
+    c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" % (len(body), body))
+    c.close()
+PY
+FAKE_DAEMON=$!
+trap 'kill "$FAKE_DAEMON" 2>/dev/null; cleanup' EXIT
+eventually test -S "$HARNESS_SOCK" || fail "the fake daemon did not start"
+
+# What the daemon would do on a change: serve the new sessions, then run the
+# global @harness-on-state-change (init wired the poke into it)
+set_sessions() {
+  printf '{"host":"smoke","sessions":[{"id":"claude:s1","paneId":"%s","state":"%s","since":%s,"prompt":"%s"}]}' \
+    "$AGENT_PANE" "$1" "$(date +%s)" "$2" >"$SESSIONS_JSON"
+  tmux run-shell -C -t "$AGENT_PANE" '#{E:@harness-on-state-change}'
+  # The test session is detached, so its sidebars count as hidden and ignore
+  # the poke; waking the window's sidebar (what showing it does) redraws it
+  "$BIN" sync -t "$W1"
+}
+
+# The sidebar shows what the daemon reports, on a poke and without polling
+set_sessions working "refactor the frobnicator"
 eventually captured_contains "$W1" "refactor" || fail "sidebar does not show the prompt"
+"$BIN" list | grep -q "agent-one.*working.*refactor" || fail "list ignores the daemon: $("$BIN" list)"
+set_sessions waiting "approve the diff"
+eventually captured_contains "$W1" "approve the diff" || fail "sidebar does not follow the poke"
+"$BIN" list | grep -q "agent-one.*waiting" || fail "list does not show waiting: $("$BIN" list)"
 
-# The unattended session counts as not looking: the turn ends as done
-printf '{"hook_event_name":"Stop"}' | TMUX_PANE="$AGENT_PANE" "$BIN" hook
-option_is "$AGENT_PANE" @agb_state done || fail "stop is not done"
+# The daemon's done is seen when the window is looked at, and shown otherwise
+set_sessions done "all finished"
+"$BIN" list | grep -q "agent-one.*done" || fail "list does not show done: $("$BIN" list)"
 
-# @agb-on-state-change runs for the pane after a state change
-tmux set -g @agb-on-state-change 'set -g @smoke-changed "#{pane_id} #{@agb_state}"'
-printf '{"hook_event_name":"Notification","notification_type":"permission_prompt"}' |
-  TMUX_PANE="$AGENT_PANE" "$BIN" hook
-[[ "$(tmux show-options -gv @smoke-changed)" == "$AGENT_PANE waiting" ]] ||
-  fail "state change hook: $(tmux show-options -gv @smoke-changed)"
-tmux set -gu @agb-on-state-change
-printf '{"hook_event_name":"Stop"}' | TMUX_PANE="$AGENT_PANE" "$BIN" hook
-"$BIN" list | grep -q "agent-one" || fail "list"
+# The agent-specific parts go away with the daemon (no hook state is revived)
+tmux set-option -p -t "$AGENT_PANE" @agb_state working
+kill "$FAKE_DAEMON"; wait "$FAKE_DAEMON" 2>/dev/null; rm -f "$HARNESS_SOCK"
+"$BIN" list | grep -qP "agent-one\t-\t" || fail "list shows a state without the daemon: $("$BIN" list)"
+tmux set-option -p -t "$AGENT_PANE" -u @agb_state
 
-# tmux-harnessd's @harness_* options win over the hook's, and init wired the poke
-# into @harness-on-state-change once, next to whatever was there
-tmux set-option -p -t "$AGENT_PANE" @harness_state waiting
-tmux set-option -p -t "$AGENT_PANE" @harness_since "$(date +%s)"
-"$BIN" list | grep -q "agent-one.*waiting" || fail "list ignores @harness_state: $("$BIN" list)"
-tmux set-option -p -t "$AGENT_PANE" -u @harness_state
-tmux set-option -p -t "$AGENT_PANE" -u @harness_since
+# init wired the poke into @harness-on-state-change once, next to whatever was there
 [[ "$(tmux show-options -gqv @harness-on-state-change | grep -o ' poke"' | wc -l)" == 1 ]] ||
   fail "init did not wire the poke once: $(tmux show-options -gqv @harness-on-state-change)"
 tmux set-option -g @harness-on-state-change 'set -g @smoke-other 1'

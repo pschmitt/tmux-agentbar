@@ -1,51 +1,42 @@
-# Agent hooks
+# Agent states
 
-`tmux-agentbar hook` reads an agent hook event as JSON on stdin and records
-it in pane options of `$TMUX_PANE`. It prints nothing and always succeeds,
-so it never gets in the way of a turn. Outside tmux it does nothing.
+tmux-agentbar does not track agents itself. The states come from
+[tmux-harness](https://github.com/pschmitt/tmux-harness): one daemon,
+`tmux-harnessd`, runs per tmux server, finds the agent panes (Claude Code,
+Codex, OpenCode, Antigravity), follows their hooks and transcripts and keeps
+each session's state, the time of its last change and its last prompt. The
+sidebar only draws what the daemon reports. Without the daemon the sidebar
+still lists your windows, but shows no agent state.
 
 ## States
 
-| Event | State |
+| State | Shown as |
 | --- | --- |
-| `SessionStart` | idle (not after a compaction) |
-| `UserPromptSubmit` | working, and the prompt becomes the summary |
-| `PreToolUse`, `PostToolUse` | working, unless already working (the clock keeps running) |
-| `Notification` with `permission_prompt` or `elicitation_dialog`, `PermissionRequest` | needs you |
-| `Stop` | done, or idle when you are looking at the window |
-| `StopFailure` | error |
-| `SessionEnd` | cleared |
+| `working` | a spinner, and how long it has been working |
+| `waiting` | "needs you": a permission prompt or a question is open |
+| `error` | the turn ended with an error |
+| `done` | a turn finished while you looked elsewhere |
+| `idle` | waiting for the next prompt |
 
-Switching to a window marks its finished agents as seen (idle). A window
-with several agents shows the most urgent state: needs you, error, done,
-working, idle.
+A window with several agents shows the most urgent state: needs you, error,
+done, working, idle. The daemon reports `done` for a turn that ended off
+screen and does not clear it on a visit, so the sidebar shows `done` as idle
+while its window is the active one of an attached session.
 
-Agents without hooks still appear: panes running `claude`, `codex`,
-`gemini`, `opencode`, `copilot`, `aider` and a few more count as agents,
-in the idle state.
+## How the sidebar gets the data
 
-## tmux-harness
+The sidebar asks the daemon for its sessions with one `GET /v1/sessions` on
+the daemon's Unix socket (`$TMUX_HARNESS_SOCKET`, else
+`$XDG_RUNTIME_DIR/tmux-harness/NAME.sock`, where `NAME` is the basename of the
+tmux socket, `default` for an ordinary server). Each session has a pane id,
+which is how it is matched to a window. It asks
 
-[tmux-harness](https://github.com/pschmitt/tmux-harness) runs one daemon per
-tmux server that follows the agents itself, so the hooks are not needed.
-It writes the pane options `@harness_state`, `@harness_since` and
-`@harness_prompt` (the same values as `@agb_*`: `idle`, `done`, `working`,
-`waiting`, `error`) and then runs the global `@harness-on-state-change`.
-
-- A pane with `@harness_state` set shows that state; a pane without it
-  (a host without the daemon, an agent the daemon does not follow, zellij)
-  falls back to `@agb_*`, so `tmux-agentbar hook` keeps working unchanged.
-  An unknown `@harness_state` value counts as unset.
-- The daemon decides between `done` and `idle` when a turn ends. It does not
-  clear `done` on a visit, so the sidebar shows a harness `done` as idle
-  while its window is the active one of an attached session, and as done
-  again only if it is still `done` when you look elsewhere (it never writes
-  the daemon's options).
-- To redraw on a change without polling, `tmux-agentbar init` (the plugin
-  file runs it) appends `run-shell -b "'/path/to/tmux-agentbar' poke"` to
-  `@harness-on-state-change`, keeping what the option holds. Reloading does
-  not add it twice; after an upgrade it replaces its own segment in place.
-  To do it by hand:
+- when it starts and when its window comes on screen,
+- when poked: the daemon runs the global option `@harness-on-state-change`
+  after each state change, and `tmux-agentbar init` (the plugin file runs it)
+  appends `run-shell -b "'/path/to/tmux-agentbar' poke"` to it, keeping what
+  the option holds. Reloading does not add it twice; after an upgrade it
+  replaces its own segment in place. To do it by hand:
 
   ```sh
   tmux set -ag @harness-on-state-change ' ; run-shell -b "tmux-agentbar poke"'
@@ -53,54 +44,51 @@ It writes the pane options `@harness_state`, `@harness_since` and
 
   Another plugin that overwrites the option drops the poke until the next
   `tmux-agentbar init`; it should add to the value instead.
+- every 30 seconds at the most, in case the daemon started or stopped
+  without a state change.
 
-## Claude Code
+A sidebar whose window is not on screen only notes that it has to ask, and
+does so when it is shown again. Nothing polls the daemon while the sidebar is
+idle.
 
-In `settings.json`:
+It does not hold the daemon's `GET /v1/events` WebSocket open: the poke
+carries the same information for free, while a stream would need a
+connection (and a thread) in every sidebar, one per window, most of them
+asleep.
 
-```json
-{
-  "hooks": {
-    "SessionStart": [{ "hooks": [{ "type": "command", "command": "tmux-agentbar hook" }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "tmux-agentbar hook" }] }],
-    "PostToolUse": [{ "matcher": "", "hooks": [{ "type": "command", "command": "tmux-agentbar hook" }] }],
-    "Notification": [{ "hooks": [{ "type": "command", "command": "tmux-agentbar hook" }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "tmux-agentbar hook" }] }],
-    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "tmux-agentbar hook" }] }]
-  }
-}
+If the daemon is not running (or its socket is not where the sidebar looks),
+no window shows an agent state. Install and configure the daemon as described
+in its README; the hooks of the agents are wired by `tmux-harness hook`, not
+by tmux-agentbar.
+
+## Reacting to state changes
+
+tmux-agentbar runs nothing on a state change. Use
+`@harness-on-state-change` of tmux-harness, a global tmux option whose
+commands run for the pane whose state changed, with formats expanded for it
+(`#{@harness_state}`):
+
+```sh
+tmux set -ag @harness-on-state-change \
+  ' ; run-shell -b "notify-send \"#{window_name}\" \"#{@harness_state}\""'
 ```
-
-## Codex
-
-Codex uses the same event names and payloads; add the same command to the
-`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop` and `SessionEnd`
-hooks of its configuration. Codex has no permission notification, so its
-windows do not show "needs you".
 
 ## Pane options
 
 | Option | Content |
 | --- | --- |
-| `@agb_state` | `idle`, `done`, `working`, `waiting` or `error` |
-| `@agb_since` | Unix time of the last state change |
-| `@agb_prompt` | The last prompt, one line, at most 160 characters |
 | `@agent` | Optional: the agent variant (for example a wrapper's name), used for icons |
+| `@agb_sidebar` | Set on the sidebar panes themselves |
 
-tmux-harnessd writes the `@harness_*` equivalents, which take precedence. Other tools can set these options themselves; `tmux-agentbar poke` then
-refreshes the visible sidebars.
+`@harness_state`, `@harness_since` and `@harness_prompt` are written by the
+daemon for other tools (status lines, notifications); the sidebar does not
+read them.
 
-## Reacting to state changes
+## Upgrading from the hooks
 
-After a hook changes a pane's state, and after switching to a window marks
-its finished agents as seen, tmux-agentbar runs the tmux commands in the
-global option `@agb-on-state-change`, with formats expanded for that pane:
-
-```sh
-tmux set -g @agb-on-state-change \
-  'run-shell -b "notify-send \"#{window_name}\" \"#{@agb_state}\""'
-```
-
-Unset, it runs nothing. The [TermuxPP tmux plugin](https://github.com/pschmitt/termuxpp)
-sets it to report the states to the TermuxPP app, which shows Android
-notifications for agents that need you.
+Earlier versions had a `tmux-agentbar hook` command that agents called from
+their hook configuration, with its own state in `@agb_state`, `@agb_since` and
+`@agb_prompt` and the option `@agb-on-state-change`. All of that is gone:
+remove `tmux-agentbar hook` from the agents' hook configuration (tmux-harness
+installs its own `tmux-harness hook`) and move commands from
+`@agb-on-state-change` to `@harness-on-state-change`.

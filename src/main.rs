@@ -2,18 +2,16 @@
 //! agents are doing.
 
 mod app;
+mod harness;
 mod model;
 mod state;
 mod sync;
 mod tmux;
 mod ui;
 
-use std::io::Read;
-
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
-use crate::state::Action;
 use crate::sync::Scope;
 use crate::tmux::{Batch, Config, Mode};
 
@@ -46,9 +44,7 @@ enum Cmd {
         #[arg(long)]
         session: bool,
     },
-    /// Record an agent hook event (JSON on stdin) for the current pane
-    Hook,
-    /// Make visible sidebars refresh now
+    /// Make visible sidebars refresh now (tmux-harnessd runs it on state changes)
     Poke,
     /// List the windows of the current session with their agent states
     List,
@@ -112,64 +108,6 @@ fn init() -> Result<()> {
     sync::sync(Scope::All)
 }
 
-fn hook() -> Result<()> {
-    let Some(pane) = std::env::var("TMUX_PANE").ok().filter(|p| !p.is_empty()) else {
-        return Ok(());
-    };
-    let mut input = String::new();
-    std::io::stdin().take(4 << 20).read_to_string(&mut input)?;
-    let event: serde_json::Value = serde_json::from_str(&input).unwrap_or_default();
-    let now = tmux::now().to_string();
-    let set =
-        |state: &str| format!("set-option -p -t {pane} @agb_state {state} ; set-option -p -t {pane} @agb_since {now}");
-    let mut b = Batch::default();
-    match state::action_for(&event) {
-        Action::Ignore => return Ok(()),
-        Action::Set(s) => b.push(["if-shell", "-F", "-t", &pane, "1", &set(s.as_str())]),
-        Action::Prompt(p) => {
-            b.push(["if-shell", "-F", "-t", &pane, "1", &set("working")]);
-            b.push(["set-option", "-p", "-t", &pane, "@agb_prompt", &p]);
-        }
-        Action::Begin(p) => {
-            let state = tmux::run(&["display-message", "-p", "-t", &pane, "#{@agb_state}"]).unwrap_or_default();
-            if state.trim() == "working" {
-                return Ok(());
-            }
-            b.push(["if-shell", "-F", "-t", &pane, "1", &set("working")]);
-            if !p.is_empty() {
-                b.push(["set-option", "-p", "-t", &pane, "@agb_prompt", &p]);
-            }
-        }
-        Action::Resume => b.push([
-            "if-shell",
-            "-F",
-            "-t",
-            &pane,
-            "#{!=:#{@agb_state},working}",
-            &set("working"),
-        ]),
-        Action::Finished => b.push([
-            "if-shell",
-            "-F",
-            "-t",
-            &pane,
-            "#{&&:#{window_active},#{session_attached}}",
-            &set("idle"),
-            &set("done"),
-        ]),
-        Action::Clear => {
-            for opt in ["@agb_state", "@agb_since", "@agb_prompt"] {
-                b.push(["set-option", "-p", "-u", "-t", &pane, opt]);
-            }
-        }
-    }
-    b.push(tmux::state_change_hook(&pane));
-    // A hook must never fail the agent's turn
-    let _ = b.run();
-    sync::poke(None, libc::SIGUSR1);
-    Ok(())
-}
-
 fn list() -> Result<()> {
     let pane = std::env::var("TMUX_PANE").unwrap_or_default();
     let scope: Vec<&str> = if pane.is_empty() {
@@ -178,7 +116,10 @@ fn list() -> Result<()> {
         vec!["-s", "-t", &pane]
     };
     let panes = tmux::list_panes(&scope)?;
-    let snap = model::build(&panes, &pane, &model::default_icons());
+    let sessions = harness::default_socket()
+        .and_then(|s| harness::fetch(&s))
+        .unwrap_or_default();
+    let snap = model::build(&panes, &sessions, &pane, &model::default_icons());
     let now = tmux::now();
     for w in &snap.windows {
         let (state, age, prompt) = match &w.agent {
@@ -235,7 +176,6 @@ fn main() -> Result<()> {
             (Some(t), false) => sync::sync(Scope::Window(t)),
             (None, _) => sync::sync(Scope::All),
         },
-        Cmd::Hook => hook(),
         Cmd::Poke => {
             sync::poke(None, libc::SIGUSR1);
             Ok(())

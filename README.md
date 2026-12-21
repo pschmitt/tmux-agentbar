@@ -23,8 +23,8 @@ a phone in portrait.
 
 - **Agent states.** Shows whether an agent is working, needs you (a
   permission prompt), has finished while you looked elsewhere, or is idle,
-  plus the last prompt: from [tmux-harness](docs/agents.md#tmux-harness)
-  when its daemon runs, else from agent hooks. See [agent hooks](docs/agents.md).
+  plus the last prompt, as reported by the [tmux-harness](https://github.com/pschmitt/tmux-harness)
+  daemon, which the sidebar needs for agent states. See [agent states](docs/agents.md).
 - **Responsive.** A full column (about 26 cells), a compact one (3 cells),
   or a one-row strip of chips on narrow windows, picked from the window
   size; names shrink before chips disappear.
@@ -37,7 +37,7 @@ a phone in portrait.
 - **Status bar optional.** It can turn tmux's own status line off while the
   sidebar shows the windows, for example only for the strip.
 - **Cheap.** One small process per window, asleep unless its window is on
-  screen; hooks wake it, and it animates only while an agent works.
+  screen; the daemon wakes it, and it animates only while an agent works.
 - **zellij too.** `zellij-agentbar` is the same bar as a zellij plugin, with
   a status line; agents report their state with zellij's OSC 7501. See
   [zellij](docs/zellij.md).
@@ -68,15 +68,15 @@ agbctl compact                    # or prefix E
 agbctl list                       # the windows and agent states as text
 ```
 
-Then wire the agent hooks as described in [agent hooks](docs/agents.md).
+Agent states need [tmux-harness](https://github.com/pschmitt/tmux-harness) running, see [agent states](docs/agents.md).
 
 ## Documentation
 
 | Topic | |
 | --- | --- |
 | [Configuration](docs/configuration.md) | Options, keys, layouts, icons and the status bar |
-| [Agent hooks](docs/agents.md) | Claude Code and Codex hooks and the states they set |
-| [How it works](docs/internals.md) | Panes, processes, tmux hooks and the pane options |
+| [Agent states](docs/agents.md) | Where the states come from (tmux-harness), and what they mean |
+| [How it works](docs/internals.md) | Panes, processes, tmux hooks and how the daemon wakes the sidebars |
 | [zellij](docs/zellij.md) | The zellij plugin: layout, keys, options and agent states |
 
 ## License

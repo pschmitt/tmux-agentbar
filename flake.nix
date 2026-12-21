@@ -49,8 +49,12 @@
             };
             cargoLock.lockFile = ./Cargo.lock;
 
-            nativeCheckInputs = [ pkgs.tmux ];
-            # A real tmux server exercises init, sync, hooks and rendering
+            nativeCheckInputs = [
+              pkgs.tmux
+              pkgs.python3
+            ];
+            # A real tmux server (and a stand-in for tmux-harnessd) exercises
+            # init, sync, the agent states and rendering
             postCheck = ''
               bash scripts/smoke-test.sh target/${pkgs.stdenv.hostPlatform.rust.cargoShortTarget}/release/tmux-agentbar
             '';

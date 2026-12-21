@@ -5,8 +5,6 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use crate::state::{Options, State, resolve};
-
 /// Field separator for list formats. Printable ASCII on purpose: without a
 /// UTF-8 locale tmux replaces control characters in its output with `_`.
 pub const SEP: &str = "|\u{60}agb\u{60}|";
@@ -45,13 +43,6 @@ impl Batch {
         }
         Ok(())
     }
-}
-
-/// Runs the tmux commands of the global option `@agb-on-state-change` for a
-/// pane whose state just changed, with formats expanded for that pane. An
-/// unset option runs nothing.
-pub fn state_change_hook(pane: &str) -> [String; 5] {
-    ["run-shell", "-C", "-t", pane, "#{E:@agb-on-state-change}"].map(String::from)
 }
 
 /// The global option tmux-harnessd runs, for the pane, after it wrote the
@@ -272,11 +263,6 @@ pub struct Pane {
     pub command: String,
     pub path: String,
     pub agent: String,
-    pub state: Option<State>,
-    pub since: Option<u64>,
-    pub prompt: String,
-    /// The state comes from tmux-harnessd's `@harness_*` options.
-    pub harness: bool,
     pub sidebar: bool,
     pub start_command: String,
 }
@@ -305,14 +291,8 @@ const FIELDS: &[&str] = &[
     "pane_current_command",
     "pane_current_path",
     "@agent",
-    "@agb_state",
-    "@agb_since",
-    "@agb_prompt",
     "@agb_sidebar",
     "pane_start_command",
-    "@harness_state",
-    "@harness_since",
-    "@harness_prompt",
 ];
 
 pub fn format() -> String {
@@ -324,21 +304,9 @@ pub fn parse_line(line: &str) -> Option<Pane> {
     if f.len() != FIELDS.len() {
         return None;
     }
-    let shown = resolve(
-        Options {
-            state: f[28],
-            since: f[29],
-            prompt: f[30],
-        },
-        Options {
-            state: f[23],
-            since: f[24],
-            prompt: f[25],
-        },
-    );
     let flag = |i: usize| f[i] != "0" && !f[i].is_empty();
     let n16 = |i: usize| f[i].parse().unwrap_or(0);
-    let start = f[27];
+    let start = f[24];
     Some(Pane {
         session_id: f[0].into(),
         session_name: f[1].into(),
@@ -363,11 +331,7 @@ pub fn parse_line(line: &str) -> Option<Pane> {
         command: f[20].into(),
         path: f[21].into(),
         agent: f[22].into(),
-        state: shown.state,
-        since: shown.since,
-        prompt: shown.prompt,
-        harness: shown.harness,
-        sidebar: flag(26) || (start.contains("agentbar") && start.contains("render")),
+        sidebar: flag(23) || (start.contains("agentbar") && start.contains("render")),
         start_command: start.into(),
     })
 }
@@ -418,40 +382,15 @@ mod tests {
             "claude",
             "/tmp",
             "claude-work",
-            "waiting",
-            "1700000000",
-            "fix it",
             "",
             "/nix/store/x/bin/tmux-agentbar render",
-            "",
-            "",
-            "",
         ];
         let line = vals.join(SEP);
         let p = parse_line(&line).unwrap();
-        assert!(!p.harness);
         assert_eq!(p.window_name, "my win");
         assert!(p.window_bell && !p.window_zoomed);
-        assert_eq!(p.state, Some(State::Waiting));
-        assert_eq!(p.since, Some(1_700_000_000));
         assert!(p.sidebar);
         assert!(parse_line("nope").is_none());
-    }
-
-    #[test]
-    fn harness_state_wins_in_a_listing() {
-        let mut vals: Vec<String> = vec![String::new(); FIELDS.len()];
-        vals[23] = "working".into();
-        vals[24] = "5".into();
-        vals[28] = "waiting".into();
-        vals[29] = "9".into();
-        vals[30] = "approve?".into();
-        let p = parse_line(&vals.join(SEP)).unwrap();
-        assert_eq!((p.state, p.since, p.harness), (Some(State::Waiting), Some(9), true));
-        assert_eq!(p.prompt, "approve?");
-        vals[28].clear();
-        let p = parse_line(&vals.join(SEP)).unwrap();
-        assert_eq!((p.state, p.since, p.harness), (Some(State::Working), Some(5), false));
     }
 
     #[test]

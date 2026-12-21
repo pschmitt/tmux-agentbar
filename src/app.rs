@@ -1,8 +1,12 @@
 //! The sidebar process: one per window, asleep unless its window is on
-//! screen. It refreshes when poked (agent hooks, window switches) and on a
-//! slow timer, and animates only while something is working.
+//! screen. It refreshes when poked (tmux-harnessd's state changes, window
+//! switches) and on a slow timer, and animates only while something is
+//! working. The agent sessions come from the daemon, read again only after
+//! a poke or a wake-up (or every 30 seconds, for a daemon that started or
+//! stopped without telling us), never on the visible timer.
 
 use std::io::stdout;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,6 +21,7 @@ use ratatui::layout::Rect;
 use signal_hook::consts::{SIGUSR1, SIGUSR2};
 use signal_hook::iterator::Signals;
 
+use crate::harness::{self, Sessions};
 use crate::model::{self, IconRule, Snapshot};
 use crate::state::State;
 use crate::tmux::{self, Batch, Config, Mode};
@@ -33,11 +38,19 @@ enum Msg {
 const FRAME: Duration = Duration::from_millis(100);
 const REFRESH_VISIBLE: Duration = Duration::from_secs(2);
 const REFRESH_HIDDEN: Duration = Duration::from_secs(30);
+/// The longest the daemon's sessions are trusted without a poke.
+const SESSIONS_MAX_AGE: Duration = Duration::from_secs(30);
 
 struct App {
     pane: String,
     cfg: Config,
     rules: Vec<IconRule>,
+    /// The daemon's socket, if the environment names one.
+    socket: Option<PathBuf>,
+    sessions: Sessions,
+    sessions_at: Instant,
+    /// Something may have changed at the daemon since `sessions_at`.
+    sessions_dirty: bool,
     snap: Snapshot,
     view: View,
     hits: Vec<Hit>,
@@ -50,8 +63,14 @@ struct App {
 
 impl App {
     fn refresh(&mut self) -> Result<()> {
+        if self.sessions_dirty || self.sessions_at.elapsed() >= SESSIONS_MAX_AGE {
+            // No daemon: no agent state
+            self.sessions = self.socket.as_deref().and_then(harness::fetch).unwrap_or_default();
+            self.sessions_at = Instant::now();
+            self.sessions_dirty = false;
+        }
         let panes = tmux::list_panes(&["-s", "-t", &self.pane])?;
-        self.snap = model::build(&panes, &self.pane, &self.rules);
+        self.snap = model::build(&panes, &self.sessions, &self.pane, &self.rules);
         Ok(())
     }
 
@@ -307,6 +326,10 @@ pub fn run() -> Result<()> {
             pane,
             cfg,
             rules,
+            socket: harness::default_socket(),
+            sessions: Sessions::new(),
+            sessions_at: Instant::now(),
+            sessions_dirty: true,
             snap: Snapshot::default(),
             view: View::default(),
             hits: Vec::new(),
@@ -362,8 +385,12 @@ fn event_loop(terminal: &mut ratatui::DefaultTerminal, mut app: App, rx: &mpsc::
             Ok(Msg::Term(ev)) => {
                 app.handle(ev);
             }
-            Ok(Msg::Poke) => need = app.snap.visible,
+            Ok(Msg::Poke) => {
+                app.sessions_dirty = true;
+                need = app.snap.visible;
+            }
             Ok(Msg::Wake) => {
+                app.sessions_dirty = true;
                 app.cfg = Config::load().unwrap_or_else(|_| app.cfg.clone());
                 need = true;
             }

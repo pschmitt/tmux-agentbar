@@ -15,20 +15,22 @@ splits a zoomed window. A window left with only its sidebar closes.
 new windows, resized and unzoomed windows and killed panes run `sync` for
 the window, window switches and attaching clients for the whole session; a
 sidebar whose own size changes runs it for its window; renamed or
-moved windows wake the sidebars. Switching to a window also marks its
-finished agents as seen.
+moved windows wake the sidebars.
 
 `init` also appends `tmux-agentbar poke` to the global option
-`@harness-on-state-change`, which tmux-harnessd runs after it wrote a pane's
-`@harness_*` state options; the listing reads those before `@agb_*`.
+`@harness-on-state-change`, which tmux-harnessd runs after a pane's state
+changed. The sidebars then read the daemon's sessions, see
+[agent states](agents.md).
 
 ## Processes
 
 A render process lists the panes of its session with one `tmux list-panes`
 call. It does that every two seconds while its window is on screen and every
 30 seconds otherwise, and right away when woken: `SIGUSR2` (from `sync`, for
-the window that just came on screen) always refreshes, `SIGUSR1` (from agent
-hooks and `poke`) only refreshes the visible ones. It redraws ten times a
+the window that just came on screen) always refreshes, `SIGUSR1` (from
+`poke`, that is from tmux-harnessd's state changes) only refreshes the
+visible ones. The daemon's sessions (one request on its Unix socket) are read
+again only after such a signal, and at most every 30 seconds otherwise. It redraws ten times a
 second while an agent works or waits, for the animation, and once a second
 otherwise.
 

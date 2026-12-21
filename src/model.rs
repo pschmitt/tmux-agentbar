@@ -4,26 +4,10 @@ use std::path::Path;
 
 use ratatui::style::Color;
 
+use crate::harness::Sessions;
 use crate::state::State;
 use crate::tmux::Pane;
 
-/// Commands that are coding agents. A pane also counts as an agent when its
-/// wrapper tagged it with `@agent` or a hook set `@agb_state`.
-const AGENTS: &[&str] = &[
-    "claude",
-    "codex",
-    "gemini",
-    "opencode",
-    "copilot",
-    "aider",
-    "agy",
-    "amp",
-    "goose",
-    "crush",
-    "cursor-agent",
-    "qwen",
-    "mimo",
-];
 const SHELLS: &[&str] = &[
     "zsh", "bash", "sh", "fish", "dash", "nu", "ksh", "tcsh", "-zsh", "-bash",
 ];
@@ -159,15 +143,15 @@ pub struct Snapshot {
     pub own_pane_found: bool,
 }
 
-pub fn is_agent(p: &Pane) -> bool {
-    let cmd = p.command.as_str();
-    if SHELLS.contains(&cmd) {
-        return false;
-    }
-    AGENTS.contains(&cmd) || !p.agent.is_empty() || p.state.is_some()
+/// The agent of a pane: what tmux-harnessd reports for it. A session left
+/// over in a pane that is back at its shell does not count.
+pub fn agent_of<'a>(p: &Pane, sessions: &'a Sessions) -> Option<&'a Agent> {
+    sessions
+        .get(&p.pane_id)
+        .filter(|_| !SHELLS.contains(&p.command.as_str()))
 }
 
-pub fn build(panes: &[Pane], own_pane: &str, rules: &[IconRule]) -> Snapshot {
+pub fn build(panes: &[Pane], sessions: &Sessions, own_pane: &str, rules: &[IconRule]) -> Snapshot {
     let mut snap = Snapshot::default();
     if let Some(me) = panes.iter().find(|p| p.pane_id == own_pane) {
         snap.own_pane_found = true;
@@ -205,19 +189,13 @@ pub fn build(panes: &[Pane], own_pane: &str, rules: &[IconRule]) -> Snapshot {
             w.icon = icon_for(rules, &p.command, &p.agent);
             w.path = p.path.clone();
         }
-        if is_agent(p) {
-            let mut state = p.state.unwrap_or(State::Idle);
+        if let Some(found) = agent_of(p, sessions) {
+            let mut agent = found.clone();
             // tmux-harnessd marks a turn that ended off screen as done and
             // does not clear it on a visit: looking at the window is seeing it
-            // (`sync` records that for the agentbar hook's own states)
-            if p.harness && state == State::Done && p.window_active && p.session_attached {
-                state = State::Idle;
+            if agent.state == State::Done && p.window_active && p.session_attached {
+                agent.state = State::Idle;
             }
-            let agent = Agent {
-                state,
-                since: p.since,
-                prompt: p.prompt.clone(),
-            };
             let louder = w
                 .agent
                 .as_ref()
@@ -271,17 +249,28 @@ mod tests {
         }
     }
 
+    fn agent(state: State) -> Agent {
+        Agent {
+            state,
+            since: None,
+            prompt: String::new(),
+        }
+    }
+
+    fn sessions(list: &[(&str, State)]) -> Sessions {
+        list.iter().map(|(p, s)| (p.to_string(), agent(*s))).collect()
+    }
+
     #[test]
     fn groups_windows_and_picks_loudest_agent() {
-        let mut a = pane("@1", 1, "%1", "claude");
-        a.state = Some(State::Working);
-        let mut b = pane("@1", 1, "%2", "codex");
-        b.state = Some(State::Waiting);
+        let a = pane("@1", 1, "%1", "claude");
+        let b = pane("@1", 1, "%2", "codex");
         let mut side = pane("@1", 1, "%3", "tmux-agentbar");
         side.sidebar = true;
         side.window_active = true;
         let c = pane("@2", 0, "%4", "zsh");
-        let snap = build(&[a, b, side, c], "%3", &default_icons());
+        let s = sessions(&[("%1", State::Working), ("%2", State::Waiting)]);
+        let snap = build(&[a, b, side, c], &s, "%3", &default_icons());
         assert!(snap.visible);
         assert_eq!(snap.siblings, 2);
         assert_eq!(snap.windows.len(), 2);
@@ -291,28 +280,30 @@ mod tests {
     }
 
     #[test]
-    fn harness_done_is_seen_in_the_active_window() {
-        let done = |active: bool, attached: bool, harness: bool| {
-            let mut p = pane("@1", 1, "%1", "claude");
-            p.state = Some(State::Done);
-            p.harness = harness;
-            p.window_active = active;
-            p.session_attached = attached;
-            let snap = build(&[p], "%9", &default_icons());
-            snap.windows[0].agent.as_ref().unwrap().state
-        };
-        assert_eq!(done(true, true, true), State::Idle);
-        assert_eq!(done(false, true, true), State::Done);
-        assert_eq!(done(true, false, true), State::Done);
-        // The hook's own state is acknowledged by `sync`, not here
-        assert_eq!(done(true, true, false), State::Done);
+    fn without_sessions_nothing_is_an_agent() {
+        let p = pane("@1", 1, "%1", "claude");
+        let snap = build(&[p], &Sessions::new(), "%9", &default_icons());
+        assert!(snap.windows[0].agent.is_none());
     }
 
     #[test]
-    fn stale_state_in_a_shell_is_ignored() {
-        let mut p = pane("@1", 1, "%1", "zsh");
-        p.state = Some(State::Done);
-        assert!(!is_agent(&p));
+    fn done_is_seen_in_the_active_window() {
+        let done = |active: bool, attached: bool| {
+            let mut p = pane("@1", 1, "%1", "claude");
+            p.window_active = active;
+            p.session_attached = attached;
+            let snap = build(&[p], &sessions(&[("%1", State::Done)]), "%9", &default_icons());
+            snap.windows[0].agent.as_ref().unwrap().state
+        };
+        assert_eq!(done(true, true), State::Idle);
+        assert_eq!(done(false, true), State::Done);
+        assert_eq!(done(true, false), State::Done);
+    }
+
+    #[test]
+    fn stale_session_in_a_shell_is_ignored() {
+        let p = pane("@1", 1, "%1", "zsh");
+        assert!(agent_of(&p, &sessions(&[("%1", State::Done)])).is_none());
     }
 
     #[test]
