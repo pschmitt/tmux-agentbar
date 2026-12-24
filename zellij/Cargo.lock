@@ -1523,35 +1523,12 @@ dependencies = [
 
 [[package]]
 name = "prost"
-version = "0.12.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "deb1435c188b76130da55f17a466d252ff7b1418b2ad3e037d127b94e3411f29"
-dependencies = [
- "bytes",
- "prost-derive 0.12.6",
-]
-
-[[package]]
-name = "prost"
 version = "0.14.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ef0b569d1d907ab3a28596aee62cf1f61dacb0529a4bedcd8e7460e2d5228b4"
 dependencies = [
  "bytes",
- "prost-derive 0.14.6",
-]
-
-[[package]]
-name = "prost-derive"
-version = "0.12.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81bddcdb20abf9501610992b6759a4c888aef7d1a7247ef75e2404275ac24af1"
-dependencies = [
- "anyhow",
- "itertools",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
+ "prost-derive",
 ]
 
 [[package]]
@@ -2618,11 +2595,11 @@ dependencies = [
 
 [[package]]
 name = "zellij-tile"
-version = "0.46.1"
+version = "0.46.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7db6cb4274725a7f4d779164998c679e642c470aad411ff64608ba006255c363"
+checksum = "c8b3bb87fab96780d23d60911d86b6ffc544a7b90f025688c9d0f4732f4f7eda"
 dependencies = [
- "prost 0.12.6",
+ "prost",
  "serde",
  "serde_json",
  "strum",
@@ -2664,7 +2641,7 @@ dependencies = [
  "nix",
  "notify",
  "percent-encoding",
- "prost 0.14.6",
+ "prost",
  "regex",
  "rusqlite",
  "serde",
